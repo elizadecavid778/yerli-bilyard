@@ -6,6 +6,15 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+if not exist node_modules\ws (
+  echo Ilk defe: lazim olan paket yuklenir...
+  call npm install --omit=dev
+  if errorlevel 1 (
+    echo Paket yuklenmedi. Interneti yoxlayin.
+    pause
+    exit /b 1
+  )
+)
 start "" http://localhost:8790
 node server.js
 pause
