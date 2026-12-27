@@ -77,7 +77,7 @@ const Profile = (() => {
     // own: bu zərbədə salınan öz toplarımın sayı
     shot(out, own) {
       const s = data.stats;
-      s.shots++; s.potted += own; game.skills += out.skills.length + (out.saved ? 1 : 0);
+      s.shots++; s.potted += own; if (out.skill) game.skills++;
       if (out.foul && !out.saved) { s.fouls++; game.fouls++; }
       if (out.scored) { s.scored++; game.run++; addXp(5 * own); } else game.run = 0;
       s.bestRun = Math.max(s.bestRun, game.run);
@@ -88,7 +88,6 @@ const Profile = (() => {
       if (s.potted >= 100) achieve('pot100');
       save();
     },
-    guideUsed() { game.skills++; },
     // Qazanılan XP-ni qaytarır
     finish({ won, online, size, arcade, level: ai }) {
       const s = data.stats, before = data.xp;

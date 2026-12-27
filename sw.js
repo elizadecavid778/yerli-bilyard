@@ -1,6 +1,6 @@
 // Əvvəlcə şəbəkə, internet yoxdursa yadda saxlanmış nüsxə.
 // Yeni versiya yerləşdirəndə CACHE nömrəsini artır.
-const CACHE = 'bilyard-3';
+const CACHE = 'bilyard-4';
 const FILES = ['./', 'style.css', 'config.js', 'core.js', 'profile.js', 'fx.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())

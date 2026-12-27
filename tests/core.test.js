@@ -22,7 +22,7 @@ function scene({ cue = [300, 250], on = {}, groups = [null, null], breakShot = f
   return g;
 }
 function play(g, raw) {
-  const s = core.cleanShot(g, { power: 0.5, spin: 0, skills: [], ...raw });
+  const s = core.cleanShot(g, { power: 0.5, spin: 0, ...raw });
   assert.ok(s, 'zərbə qəbul edilməli idi');
   return core.playShot(g, s).out;
 }
@@ -154,13 +154,11 @@ test('2×2: ikinci komanda başlayanda sıra 2 → 1 → 4 → 3', () => {
 test('bacarıq: klassik rejimdə heç biri işləmir', () => {
   const g = scene({ groups: S.slice(), on: { 1: [500, 250] } });
   for (const id of core.SKILLS) assert.equal(core.canUse(g, 0, id), false);
-  assert.deepEqual(core.cleanShot(g, { angle: 0, power: 1, skills: core.SKILLS }).skills, []);
-  assert.equal(core.useGuide(g), false);
+  for (const skill of core.SKILLS) assert.equal(core.cleanShot(g, { angle: 0, power: 1, skill }).skill, null);
 });
-test('bacarıq 1, uzun nişan: bir dəfə işləyir və yolu həqiqi zərbə ilə eyni göstərir', () => {
+test('bacarıq 1, uzun nişan: yolu həqiqi zərbə ilə eyni göstərir, yalnız zərbədə xərclənir', () => {
   const g = scene({ arcade: true, on: { 1: [600, 250], 2: [100, 60] } });
-  assert.equal(core.useGuide(g), true); assert.equal(g.guide, true); assert.equal(core.useGuide(g), false);
-  const s = core.cleanShot(g, { angle: 0.02, power: 0.8 });
+  const s = core.cleanShot(g, { angle: 0.02, power: 0.8, skill: 'guide' });
   const path = core.trace(g, s, true);
   assert.equal(path.hit, 1); assert.ok(path.ball.length > 2);
   const turns = path.ball.slice(2).filter((p, i) => Math.sign(p[0] - path.ball[i + 1][0]) !== Math.sign(path.ball[i + 1][0] - path.ball[i][0])).length;
@@ -169,11 +167,12 @@ test('bacarıq 1, uzun nişan: bir dəfə işləyir və yolu həqiqi zərbə il�
   for (let i = 0; i < 100; i++) core.step(real);
   const c = real.balls[0];
   assert.ok(path.cue.some(p => p[0] === c.x && p[1] === c.y), 'xətt həqiqi yolla üst-üstə düşməlidir');
-  core.playShot(g, s); assert.equal(g.guide, false);
+  assert.deepEqual(g.used[0], [], 'zərbəyə qədər ləğv etmək olar');
+  core.playShot(g, s); assert.deepEqual(g.used[0], ['guide']);
 });
 test('bacarıq 2, güclü zərbə: 25% çox sürət, bir dəfə', () => {
   const g = scene({ arcade: true, on: { 1: [900, 400] } });
-  const s = core.cleanShot(g, { angle: 0, power: 1, skills: ['power'] });
+  const s = core.cleanShot(g, { angle: 0, power: 1, skill: 'power' });
   assert.equal(s.vx, core.MAX_SPEED * 1.25);
   core.playShot(g, s);
   assert.deepEqual(g.used[0], ['power']); assert.equal(core.canUse(g, 0, 'power'), false); assert.equal(core.canUse(g, 1, 'power'), true);
@@ -181,7 +180,7 @@ test('bacarıq 2, güclü zərbə: 25% çox sürət, bir dəfə', () => {
 test('bacarıq 3, əyri zərbə: top yolunu əyir, istiqamət işarəyə görə dəyişir', () => {
   const y = curve => {
     const g = scene({ arcade: true, on: { 1: [100, 60] } });
-    core.beginShot(g, core.cleanShot(g, { angle: 0, power: 0.5, curve, skills: ['curve'] }));
+    core.beginShot(g, core.cleanShot(g, { angle: 0, power: 0.5, curve, skill: 'curve' }));
     for (let i = 0; i < 200; i++) core.step(g);
     return g.balls[0].y;
   };
@@ -191,38 +190,68 @@ test('bacarıq 3, əyri zərbə: top yolunu əyir, istiqamət işarəyə görə 
 });
 test('bacarıq 4, xəyal top: rəqibin ilk topundan keçib öz topuna dəyir', () => {
   const g = scene({ arcade: true, groups: S.slice(), on: { 9: [450, 250], 1: [650, 250], 2: [100, 60] } });
-  const out = play(g, { angle: 0, power: 0.4, skills: ['ghost'] });
+  const out = play(g, { angle: 0, power: 0.4, skill: 'ghost' });
   assert.equal(out.first, 1); assert.equal(out.foul, null);
   assert.deepEqual([core.ball(g, 9).x, core.ball(g, 9).y], [450, 250], 'keçilən top tərpənməməlidir');
 });
 test('bacarıq 4: yalnız BİR topdan keçir, ikincisi bərkdir', () => {
   const g = scene({ arcade: true, groups: S.slice(), on: { 9: [420, 250], 10: [520, 250], 1: [800, 400] } });
-  assert.equal(play(g, { angle: 0, power: 0.4, skills: ['ghost'] }).first, 10);
+  assert.equal(play(g, { angle: 0, power: 0.4, skill: 'ghost' }).first, 10);
 });
 test('bacarıq 4: qrup seçilməyibsə, işləmir; içəridə dayansa, kənara çəkilir', () => {
   assert.equal(core.canUse(scene({ arcade: true, on: { 1: [500, 250] } }), 0, 'ghost'), false);
   const g = scene({ arcade: true, groups: S.slice(), on: { 9: [345, 250], 1: [800, 400] } });
-  play(g, { angle: 0, power: 0.055, skills: ['ghost'] });
+  play(g, { angle: 0, power: 0.055, skill: 'ghost' });
   const c = g.balls[0], b = core.ball(g, 9);
   assert.ok(Math.hypot(c.x - b.x, c.y - b.y) >= core.R * 2);
 });
 test('bacarıq 5, ikinci şans: xətanı silir, masa geri qayıdır, eyni oyunçu vurur', () => {
   const g = scene({ arcade: true, on: { 1: [900, 400] } });
   const before = JSON.stringify(g.balls);
-  const out = play(g, { angle: LEFT, power: 0.1, skills: ['second'] });
+  const out = play(g, { angle: LEFT, power: 0.1, skill: 'second' });
   assert.equal(out.foul, 'none'); assert.equal(out.saved, true);
   assert.equal(JSON.stringify(g.balls), before); assert.equal(g.turn, 0); assert.equal(g.ballInHand, false);
   assert.equal(core.canUse(g, 0, 'second'), false);
-  assert.equal(play(g, { angle: LEFT, power: 0.1, skills: ['second'] }).saved, false, 'ikinci dəfə işləməməlidir');
+  assert.equal(play(g, { angle: LEFT, power: 0.1, skill: 'second' }).saved, false, 'ikinci dəfə işləməməlidir');
 });
-test('bacarıq 5: xəta olmasa, xərclənmir', () => {
+test('bacarıq 5: xəta olmasa da, xərclənir', () => {
   const g = scene({ arcade: true, on: { 1: [500, 250] } });
-  play(g, { angle: 0, power: 0.3, skills: ['second'] });
-  assert.equal(core.canUse(g, 0, 'second'), true);
+  const out = play(g, { angle: 0, power: 0.3, skill: 'second' });
+  assert.equal(out.foul, null); assert.equal(out.saved, false);
+  assert.equal(core.canUse(g, 0, 'second'), false);
+});
+test('bacarıq 5: 8-i vaxtından əvvəl və ya xəta ilə salan yenə uduzur', () => {
+  let c = toCorner(8), g = scene({ arcade: true, groups: S.slice(), cue: c.cue, on: { ...c.on, 1: [200, 100] } });
+  let out = play(g, { angle: c.angle, power: 0.35, spin: -0.4, skill: 'second' });
+  assert.equal(out.saved, false); assert.equal(out.winner, 1); assert.equal(g.phase, 'over');
+  c = toCorner(8, 60, 60); g = scene({ arcade: true, groups: S.slice(), cue: c.cue, on: { ...c.on, 9: [200, 100] } });
+  out = play(g, { angle: c.angle, power: 0.6, spin: 1, skill: 'second' });
+  assert.equal(out.foul, 'scratch'); assert.equal(out.saved, false); assert.equal(out.winner, 1);
+});
+test('bacarıq 4: xəyal top heç vaxt 8-in içindən keçmir', () => {
+  const g = scene({ arcade: true, groups: S.slice(), on: { 8: [450, 250], 9: [650, 250], 1: [100, 60] } });
+  const out = play(g, { angle: 0, power: 0.4, skill: 'ghost' });
+  assert.equal(out.first, 8); assert.equal(out.foul, 'wrong');
+});
+test('bacarıqlar: bir zərbəyə yalnız biri, xəta olsa da xərclənir', () => {
+  const g = scene({ arcade: true, on: { 1: [900, 400] } });
+  assert.equal(core.cleanShot(g, { angle: 0, power: 1, skill: ['power', 'curve'] }).skill, null);
+  assert.equal(core.cleanShot(g, { angle: 0, power: 1, skills: ['power', 'curve'] }).skill, null);
+  const out = play(g, { angle: LEFT, power: 0.1, skill: 'power' });
+  assert.equal(out.foul, 'none'); assert.equal(out.skill, 'power'); assert.deepEqual(g.used[0], ['power']);
+});
+test('statistika: zərbə, salınan top, xəta və seriya komanda üzrə sayılır', () => {
+  const c = toCorner(3), g = scene({ cue: c.cue, on: { ...c.on, 8: [200, 400], 9: [100, 60], 1: [100, 440] } });
+  play(g, { angle: c.angle, power: 0.35, spin: -0.4 });
+  assert.deepEqual(g.stats[0], { shots: 1, scored: 1, potted: 1, fouls: 0, run: 1, best: 1 });
+  play(g, { angle: UP, power: 0.05 });
+  assert.deepEqual(g.stats[0], { shots: 2, scored: 1, potted: 1, fouls: 1, run: 0, best: 1 });
+  core.timeFoul(g);
+  assert.deepEqual(g.stats[1], { shots: 0, scored: 0, potted: 0, fouls: 1, run: 0, best: 0 });
 });
 test('bacarıqlar: hər oyunçu üçün ayrıdır (2×2)', () => {
   const g = scene({ size: 4, arcade: true, on: { 1: [900, 400] } });
-  play(g, { angle: UP, power: 0.1, skills: ['power'] });
+  play(g, { angle: UP, power: 0.1, skill: 'power' });
   assert.deepEqual(g.used, [['power'], [], [], []]);
 });
 
@@ -234,7 +263,6 @@ test('kompüter: bütün səviyyələrdə oyun sona çatır, yalnız Orta və Ç
       let shots = 0;
       while (g.phase !== 'over' && shots < 400) {
         const plan = core.aiPlan(g, level, rng);
-        if (plan.guide) assert.ok(core.useGuide(g));
         core.playShot(g, core.cleanShot(g, plan));
         shots++;
       }

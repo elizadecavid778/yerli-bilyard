@@ -44,21 +44,21 @@
     return {
       size, arcade, balls, turn: starter, member: starter ? [-1, 0] : [0, -1], groups: [null, null],
       phase: 'aim', ballInHand: false, breakShot: true, shotNo: 0, winner: null, shot: null,
-      used: Array.from({ length: size }, () => []), guide: false
+      used: Array.from({ length: size }, () => []), // hər oyunçunun işlətdiyi bacarıqlar
+      stats: [0, 1].map(() => ({ shots: 0, scored: 0, potted: 0, fouls: 0, run: 0, best: 0 }))
     };
   }
 
   function clone(g) {
     return {
       ...g, balls: g.balls.map(b => ({ ...b })), member: g.member.slice(), groups: g.groups.slice(),
-      used: g.used.map(u => u.slice()), shot: g.shot && { ...g.shot, potted: g.shot.potted.slice() }
+      used: g.used.map(u => u.slice()), stats: g.stats.map(s => ({ ...s })), shot: g.shot && { ...g.shot, potted: g.shot.potted.slice() }
     };
   }
 
   function passTurn(g, team) {
     g.turn = team;
     g.member[team] = (g.member[team] + 1) % (g.size / 2);
-    g.guide = false;
   }
 
   /* ---------- Masa ---------- */
@@ -90,14 +90,6 @@
     return g.arcade && SKILLS.includes(id) && !!g.used[seat] && !g.used[seat].includes(id)
       && (id !== 'ghost' || !!g.groups[seat % 2]);
   }
-  // Uzun nişan xətti dərhal xərclənir, növbə bitənə qədər qalır
-  function useGuide(g) {
-    const seat = shooter(g);
-    if (g.phase !== 'aim' || !canUse(g, seat, 'guide')) return false;
-    g.used[seat].push('guide');
-    g.guide = true;
-    return true;
-  }
 
   /* ---------- Zərbə ---------- */
   // Oyunçudan gələn dəyərləri yoxlayır və həddə salır. Yararsızdırsa null.
@@ -106,14 +98,13 @@
     const num = v => typeof v === 'number' && Number.isFinite(v);
     if (!num(raw.angle) || !num(raw.power)) return null;
     const seat = shooter(g), cue = g.balls[0];
-    const skills = Array.isArray(raw.skills)
-      ? ['power', 'curve', 'ghost', 'second'].filter(id => raw.skills.includes(id) && canUse(g, seat, id)) : [];
-    const v = MAX_SPEED * clamp(raw.power, 0.05, 1) * (skills.includes('power') ? POWER_BOOST : 1);
+    const skill = canUse(g, seat, raw.skill) ? raw.skill : null; // bir zərbəyə bir bacarıq
+    const v = MAX_SPEED * clamp(raw.power, 0.05, 1) * (skill === 'power' ? POWER_BOOST : 1);
     const s = {
       vx: Math.cos(raw.angle) * v, vy: Math.sin(raw.angle) * v,
       spin: num(raw.spin) ? clamp(raw.spin, -1, 1) : 0,
-      curve: skills.includes('curve') && num(raw.curve) ? clamp(raw.curve, -1, 1) : 0,
-      skills, x: cue.x, y: cue.y
+      curve: skill === 'curve' && num(raw.curve) ? clamp(raw.curve, -1, 1) : 0,
+      skill, x: cue.x, y: cue.y
     };
     if (g.ballInHand && num(raw.x) && num(raw.y) && freeSpot(g, raw.x, raw.y, cue)) { s.x = raw.x; s.y = raw.y; }
     return s;
@@ -122,14 +113,14 @@
   function beginShot(g, s) {
     const seat = shooter(g), c = g.balls[0];
     c.x = s.x; c.y = s.y;
-    const second = s.skills.includes('second');
+    const second = s.skill === 'second';
     g.shot = {
       seat, first: null, potted: [], spin: s.spin, dx: s.vx, dy: s.vy, curve: s.curve, rails: 0, steps: 0,
-      ghost: s.skills.includes('ghost') ? 0 : -1, // 0: hazırdır, n: n topunun içindən keçir, -1: yoxdur
-      ghosted: null, skills: s.skills, second,
+      ghost: s.skill === 'ghost' ? 0 : -1, // 0: hazırdır, n: n topunun içindən keçir, -1: yoxdur
+      ghosted: null, skill: s.skill, second,
       before: second ? { balls: g.balls.map(b => ({ ...b })), ballInHand: g.ballInHand, breakShot: g.breakShot } : null
     };
-    for (const id of s.skills) if (id !== 'second') g.used[seat].push(id);
+    if (s.skill) g.used[seat].push(s.skill); // zərbənin nəticəsindən asılı olmayaraq xərclənir
     c.vx = s.vx; c.vy = s.vy;
     g.phase = 'roll'; g.ballInHand = false; g.shotNo++;
   }
@@ -222,9 +213,10 @@
     const potted = shot.potted, scratch = potted.includes(0);
     const out = {
       seat: shot.seat, team: me, foul: null, saved: false, assigned: null, scored: false, onBreak: g.breakShot,
-      potted: potted.slice(), first: shot.first, winner: null, early8: false, eightBack: false, skills: shot.skills
+      potted: potted.slice(), first: shot.first, winner: null, early8: false, eightBack: false, skill: shot.skill
     };
     // Zərbədən əvvəl öz qrupunda top qalmışdımı?
+    const own = () => potted.filter(n => groupOf(n) && (!g.groups[me] || groupOf(n) === g.groups[me])).length;
     const hadLeft = !!mine && g.balls.some(b => groupOf(b.n) === mine && (!b.out || potted.includes(b.n)));
 
     if (scratch) out.foul = 'scratch';
@@ -233,15 +225,15 @@
     else if (mine && !hadLeft && shot.first !== 8) out.foul = 'not8';
     else if (!mine && !g.breakShot && shot.first === 8) out.foul = 'open8';
 
-    g.shot = null; g.guide = false; g.phase = 'aim';
+    g.shot = null; g.phase = 'aim';
+    const eightDown = potted.includes(8) && !out.onBreak;
 
-    // İkinci şans: xəta silinir, masa zərbədən əvvəlki vəziyyətə qayıdır, eyni oyunçu yenidən vurur
-    if (out.foul && shot.second) {
-      g.used[shot.seat].push('second');
+    // İkinci şans (8-i salıb uduzmağı geri qaytarmır): xəta silinir, masa zərbədən əvvəlki vəziyyətə qayıdır, eyni oyunçu yenidən vurur
+    if (out.foul && shot.second && !eightDown) {
       g.balls = shot.before.balls;
       g.ballInHand = shot.before.ballInHand; g.breakShot = shot.before.breakShot;
       out.saved = true;
-      return out;
+      return tally(g, out, 0);
     }
     g.breakShot = false;
 
@@ -252,7 +244,7 @@
         out.winner = g.winner = won ? me : other;
         out.early8 = !won;
         g.phase = 'over';
-        return out;
+        return tally(g, out, own() + (won ? 1 : 0));
       }
     }
     if (!mine && !out.foul && !out.onBreak) {
@@ -262,10 +254,19 @@
         g.groups[other] = g.groups[me] === 'solid' ? 'stripe' : 'solid';
       }
     }
-    out.scored = !out.foul && potted.some(n => groupOf(n) && (!g.groups[me] || groupOf(n) === g.groups[me]));
+    out.scored = !out.foul && own() > 0;
     if (scratch) respot(g, g.balls[0], W * 0.25);
     if (out.foul) { passTurn(g, other); g.ballInHand = true; }
     else if (!out.scored) passTurn(g, other);
+    return tally(g, out, own());
+  }
+  // Partiya statistikası, komanda üzrə
+  function tally(g, out, potted) {
+    const s = g.stats[out.team];
+    if (out.foul !== 'time') s.shots++;
+    s.potted += potted;
+    if (out.foul && !out.saved) s.fouls++;
+    if (!out.foul && potted) { s.scored++; s.run++; s.best = Math.max(s.best, s.run); } else s.run = 0;
     return out;
   }
 
@@ -273,10 +274,10 @@
   function timeFoul(g) {
     if (g.phase !== 'aim') return null;
     const out = { seat: shooter(g), team: g.turn, foul: 'time', saved: false, assigned: null, scored: false,
-      onBreak: g.breakShot, potted: [], first: null, winner: null, early8: false, eightBack: false, skills: [] };
+      onBreak: g.breakShot, potted: [], first: null, winner: null, early8: false, eightBack: false, skill: null };
     passTurn(g, 1 - g.turn);
     g.ballInHand = true;
-    return out;
+    return tally(g, out, 0);
   }
 
   // Bütün zərbəni birdən hesablayır (server və testlər üçün)
@@ -362,7 +363,7 @@
       for (const curve of [1, -1, 0.6, -0.6]) {
         const turnBy = curve * CURVE_RATE * d / (MAX_SPEED * power);
         for (const k of [0.5, 0.65, 0.4]) {
-          const raw = { angle: base - turnBy * k, power, spin: 0, curve, skills: ['curve'], x: pos.x, y: pos.y };
+          const raw = { angle: base - turnBy * k, power, spin: 0, curve, skill: 'curve', x: pos.x, y: pos.y };
           const s = cleanShot(g, raw);
           if (s && names.includes(trace(g, s, false).hit)) return raw;
         }
@@ -370,15 +371,14 @@
     }
     return null;
   }
-  // level: 0 asan, 1 orta, 2 çətin. Nəticə cleanShot üçün xam zərbədir; guide=true olsa əvvəl useGuide çağırılır.
+  // level: 0 asan, 1 orta, 2 çətin. Nəticə cleanShot üçün xam zərbədir.
   function aiPlan(g, level = 1, rng = Math.random) {
     const c = g.balls[0], seat = shooter(g), smart = g.arcade && level > 0;
     const has = id => smart && canUse(g, seat, id);
     let pos = { x: c.x, y: c.y };
-    const skills = [];
+    let skill = null;
     if (g.breakShot) {
-      if (has('power')) skills.push('power');
-      return { x: pos.x, y: pos.y, spin: 0, curve: 0, power: 1, skills, guide: false,
+      return { x: pos.x, y: pos.y, spin: 0, curve: 0, power: 1, skill: has('power') ? 'power' : null,
         angle: Math.atan2(H / 2 - pos.y, W * 0.7 - pos.x) + (rng() - 0.5) * 2 * AI_NOISE[level] };
     }
     if (g.ballInHand) {
@@ -393,25 +393,25 @@
     }
     let s = bestShot(g, pos, false), curve = 0;
     if (!s && has('ghost')) s = bestShot(g, pos, true);
-    if (s && s.ghost) skills.push('ghost');
+    if (s && s.ghost) skill = 'ghost';
     if (!s) {
       const open = targets(g).filter(b => !blockers(g, pos.x, pos.y, b.x, b.y, [c, b]).length);
       const bent = !open.length && has('curve') ? curveShot(g, pos) : null;
-      if (bent) { s = { angle: bent.angle, power: bent.power, score: 0 }; curve = bent.curve; skills.push('curve'); }
+      if (bent) { s = { angle: bent.angle, power: bent.power, score: 0 }; curve = bent.curve; skill = 'curve'; }
       else {
         const t = (open.length ? open : targets(g)).sort((a, b) => dist(a.x - pos.x, a.y - pos.y) - dist(b.x - pos.x, b.y - pos.y))[0];
         s = { angle: Math.atan2(t.y - pos.y, t.x - pos.x), power: 0.45, score: 0 };
       }
     }
     const on8 = targets(g)[0].n === 8;
-    if (has('second') && (s.score < 250 || on8)) skills.push('second');
-    const guide = level === 2 && on8 && has('guide');
-    const noise = AI_NOISE[level] * (guide ? 0.4 : 1);
-    return { x: pos.x, y: pos.y, spin: 0, curve, power: s.power, skills, guide, angle: s.angle + (rng() - 0.5) * 2 * noise };
+    if (!skill && on8 && has('guide')) skill = 'guide';
+    if (!skill && s.score < 250 && has('second')) skill = 'second';
+    const noise = AI_NOISE[level] * (skill === 'guide' ? 0.4 : 1); // uzun nişanla daha dəqiq vurur
+    return { x: pos.x, y: pos.y, spin: 0, curve, power: s.power, skill, angle: s.angle + (rng() - 0.5) * 2 * noise };
   }
 
   return {
     W, H, R, DT, MAX_SPEED, POCKETS, SKILLS, POWER_BOOST, groupOf, live, shooter, ball, createGame, clone, freeSpot,
-    canUse, useGuide, cleanShot, beginShot, step, finishShot, timeFoul, playShot, trace, aiPlan, targets
+    canUse, cleanShot, beginShot, step, finishShot, timeFoul, playShot, trace, aiPlan, targets
   };
 });

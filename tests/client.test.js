@@ -12,7 +12,7 @@ function loadProfile(store = {}) {
   vm.runInNewContext(read('profile.js') + ';this.Profile = Profile;', box);
   return box.Profile;
 }
-const out = o => ({ foul: null, saved: false, scored: false, onBreak: false, skills: [], ...o });
+const out = o => ({ foul: null, saved: false, scored: false, onBreak: false, skill: null, ...o });
 
 test('XP səviyyəyə çevrilir: 100, 150, 200', () => {
   const p = loadProfile();

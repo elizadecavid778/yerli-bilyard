@@ -14,7 +14,7 @@ let sent = false;            // onlayn: zərbə serverə getdi, cavab gözlənil
 let pending = null;          // onlayn: serverin hazır nəticəsi
 let foePower = null;         // kompüterin və ya rəqibin göstərilən gücü
 let tut = null;              // təlim
-const armed = new Set();     // seçilmiş bacarıqlar
+let armed = null;            // seçilmiş bacarıq (bir zərbəyə biri)
 
 /* ---------- Kim kimdir ---------- */
 const mode = () => $('mode').value;
@@ -39,6 +39,9 @@ const nameOf = t => {
   return (t + 1) + '-ci komanda';
 };
 const turnName = () => g.size === 4 ? `${seatName(core.shooter(g))} (${nameOf(g.turn)})` : nameOf(g.turn);
+// Komandanın oyunçu adları, öz adımla birlikdə
+const fullName = s => (isMine(s) && Profile.data.name) || (vsAI() ? nameOf(s) : seatName(s));
+const teamNames = t => g.size === 4 ? `${fullName(t)} və ${fullName(t + 2)}` : fullName(t);
 const groupName = x => x === 'solid' ? 'bütöv toplar' : 'zolaqlı toplar';
 const say = t => { $('msg').textContent = t; };
 
@@ -50,13 +53,26 @@ function banner(text, bad) {
   const el = $('banner');
   el.textContent = text; el.classList.toggle('bad', !!bad);
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
-  clearTimeout(banner.timer); banner.timer = setTimeout(() => el.classList.remove('show'), 1500);
+  clearTimeout(banner.timer); banner.timer = setTimeout(() => el.classList.remove('show'), bad ? 1600 : 1000);
+}
+function foulFlash() {
+  const el = document.querySelector('.stage');
+  el.classList.remove('foul'); void el.offsetWidth; el.classList.add('foul');
+  clearTimeout(foulFlash.timer); foulFlash.timer = setTimeout(() => el.classList.remove('foul'), 800);
 }
 function toast(text) {
   const el = document.createElement('div');
   el.className = 'toast'; el.textContent = text;
+  toast.queue.push(el);
+  if (toast.queue.length === 1) nextToast();
+}
+// Bildirişlər bir-bir göstərilir ki, qələbə pəncərəsini örtməsin
+toast.queue = [];
+function nextToast() {
+  const el = toast.queue[0];
+  if (!el) return;
   $('toasts').appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => { el.remove(); toast.queue.shift(); nextToast(); }, toast.queue.length > 1 ? 1800 : 3800);
 }
 Profile.onEvent(e => {
   if (e.type === 'level') toast(`⬆️ ${nth(e.level)} səviyyə!${e.unlocked.length ? ' Açıldı: ' + e.unlocked.join(', ') : ''}`);
@@ -70,14 +86,14 @@ $('fold').onclick = () => fold(!document.body.classList.contains('folded'));
 /* ---------- Oyunun gedişi ---------- */
 function clearShot() {
   strike = null; follow = 0; sent = false; pending = null; drag = null; foePower = null;
-  armed.clear(); FX.clear();
+  armed = null; FX.clear();
 }
 function newGame() {
   clearTimeout(aiTimer);
   clearShot();
   tut = null; $('tut').hidden = true; $('players').hidden = false;
   g = core.createGame({ size: vsAI() ? 2 : Number($('seats').value), arcade: $('game').value === 'arcade', starter: online() ? 0 : round % 2 });
-  $('win').hidden = true;
+  $('win').hidden = $('lobby').hidden = true;
   aim = 0;
   FX.resetLooks();
   Profile.startGame();
@@ -88,7 +104,7 @@ function newGame() {
 
 function rawShot() {
   return { angle: aim, power: $('power').value / 100, spin: $('spin').value / 100, curve: $('curve').value / 100,
-    skills: [...armed], x: g.balls[0].x, y: g.balls[0].y };
+    skill: armed, x: g.balls[0].x, y: g.balls[0].y };
 }
 function shoot() {
   if (!canAct()) return;
@@ -108,7 +124,10 @@ function hit(s, power) {
   aim = Math.atan2(s.vy, s.vx);
   g.balls[0].x = s.x; g.balls[0].y = s.y;
   strike = { s, t: 0, power };
-  say('');
+  // Bacarığı hər iki tərəf görür
+  const note = s.skill ? `${SKILLS[s.skill].icon} ${fullName(core.shooter(g))}: ${SKILLS[s.skill].name}` : '';
+  if (note) { banner(note); FX.play('skill'); }
+  say(note);
   hud();
 }
 function contact() {
@@ -149,7 +168,7 @@ const FOULS = {
 };
 const isMine = seat => online() ? seat === net.you : vsAI() && seat === 0;
 function afterShot(out) {
-  armed.clear();
+  armed = null;
   aim = 0;
   if (isMine(out.seat) && out.foul !== 'time') {
     const own = out.potted.filter(n => groupOf(n) && (!g.groups[out.team] || groupOf(n) === g.groups[out.team])).length;
@@ -160,7 +179,7 @@ function afterShot(out) {
     banner('🍀 İkinci şans!'); FX.play('skill');
     say(`${FOULS[out.foul]}, amma «İkinci şans» xətanı sildi. ${turnName()} yenidən vurur.`);
   } else if (out.foul) {
-    banner(`Xəta: ${FOULS[out.foul]}`, true); FX.play('foul');
+    banner(`Xəta: ${FOULS[out.foul]}`, true); foulFlash(); FX.play('foul');
     say(`Xəta: ${FOULS[out.foul]}. İndi vuran: ${turnName()}. Ağ topu istədiyi yerə qoya bilər.`);
   } else if (out.scored) {
     say((out.assigned ? `${nameOf(out.team)}: ${groupName(out.assigned)}. ` : '') + `${nameOf(out.team)} ${nameOf(out.team) === 'Sən' ? 'davam edirsən' : 'davam edir'}.`);
@@ -182,25 +201,33 @@ function gameOver(out) {
   round++;
   const reason = out.forfeit ? 'Rəqib oyundan çıxdı.' : out.early8 ? '8 vaxtından əvvəl və ya xəta ilə salındı.' : '8 təmiz salındı.';
   const xp = mine === null ? 0 : Profile.finish({ won: mine, online: online(), size: g.size, arcade: g.arcade, level: Number($('level').value) });
-  $('winTitle').textContent = mine === null ? `🏆 ${nameOf(w)} qalib gəldi!` : mine ? '🏆 Qalib gəldin!' : 'Bu dəfə alınmadı';
-  $('winText').textContent = reason + (xp ? ` +${xp} XP` : '');
-  $('again').hidden = !!out.forfeit;
-  $('again').disabled = false; $('again').textContent = 'Yenidən oyna';
-  $('win').hidden = false;
+  showWin(reason + (xp ? ` +${xp} XP` : ''), out.forfeit);
   say(`${nameOf(w)} ${nameOf(w) === 'Sən' ? 'qalib gəldin' : 'qalib gəldi'}! ${reason}`);
   if (mine !== false) { FX.play('win'); FX.confetti(); } else FX.play('lose');
   hud();
+}
+
+function showWin(text, noRematch) {
+  const w = g.winner, mine = online() ? w === net.you % 2 : vsAI() ? w === 0 : null;
+  $('winTitle').textContent = '🏆 ' + teamNames(w);
+  $('winText').textContent = (mine === null ? '' : mine ? 'Qalib gəldin! ' : 'Bu dəfə alınmadı. ') + text;
+  const [a, b] = g.stats, pct = s => s.shots ? Math.round(s.scored / s.shots * 100) + '%' : '–';
+  const rows = [['', teamNames(0), teamNames(1)], ['Zərbə', a.shots, b.shots], ['Salınan top', a.potted, b.potted], ['Dəqiqlik', pct(a), pct(b)],
+    ['Xəta', a.fouls, b.fouls], ['Ən uzun seriya', a.best, b.best]];
+  $('winStats').textContent = '';
+  rows.forEach((r, i) => { const tr = $('winStats').insertRow(); r.forEach(v => { const c = document.createElement(i ? 'td' : 'th'); c.textContent = v; tr.appendChild(c); }); });
+  $('again').hidden = !!noRematch;
+  $('again').disabled = false; $('again').textContent = 'Yenidən oyna';
+  $('win').hidden = false;
 }
 
 /* ---------- Kompüter ---------- */
 function aiMove() {
   if (!isAI() || g.phase !== 'aim' || busy()) return;
   const plan = core.aiPlan(g, Number($('level').value));
-  if (plan.guide) core.useGuide(g);
   g.balls[0].x = plan.x; g.balls[0].y = plan.y;
   aim = plan.angle; foePower = 0.05;
-  const names = [...plan.skills, ...(plan.guide ? ['guide'] : [])].map(id => SKILLS[id].name);
-  say('Kompüter nişan alır…' + (names.length ? ` Bacarıq: ${names.join(', ')}.` : ''));
+  say('Kompüter nişan alır…');
   const start = performance.now();
   (function pull() {
     if (!isAI() || g.phase !== 'aim') return;
@@ -213,11 +240,11 @@ function aiMove() {
 
 /* ---------- Bacarıqlar ---------- */
 const SKILLS = {
-  guide: { icon: '🔭', name: 'Uzun nişan', text: 'Topun bütün yolunu bir sıçrayışla göstərir. Basan kimi xərclənir.' },
+  guide: { icon: '🔭', name: 'Uzun nişan', text: 'Topun bütün yolunu bir sıçrayışla göstərir.' },
   power: { icon: '💥', name: 'Güclü zərbə', text: 'Bu zərbə 25% güclü olur.' },
   curve: { icon: '🌀', name: 'Əyri zərbə', text: 'Ağ top yolda əyilir. İstiqaməti «Əyrilik» ilə seç.' },
   ghost: { icon: '👻', name: 'Xəyal top', text: 'Ağ top rəqibin ilk topunun içindən keçir. Qruplar seçiləndən sonra işləyir.' },
-  second: { icon: '🍀', name: 'İkinci şans', text: 'Bu zərbədə xəta etsən, masa geri qayıdır və yenidən vurursan. Xəta olmasa, xərclənmir.' }
+  second: { icon: '🍀', name: 'İkinci şans', text: 'Bu zərbədə xəta etsən, masa geri qayıdır və yenidən vurursan. 8-i salıb uduzmağı geri qaytarmır.' }
 };
 for (const id of core.SKILLS) {
   const b = document.createElement('button');
@@ -227,24 +254,20 @@ for (const id of core.SKILLS) {
   $('skills').appendChild(b);
 }
 function toggleSkill(id) {
-  $('skillHelp').textContent = `${SKILLS[id].icon} ${SKILLS[id].name}: ${SKILLS[id].text}`;
+  $('skillHelp').textContent = `${SKILLS[id].icon} ${SKILLS[id].name}: ${SKILLS[id].text} Bir zərbəyə bir bacarıq; vurana qədər yenidən basıb ləğv edə bilərsən.`;
   if (!canAct() || !core.canUse(g, core.shooter(g), id)) return;
-  if (id === 'guide') {
-    if (online()) return netSend({ t: 'guide' });
-    core.useGuide(g);
-    if (isMine(core.shooter(g))) Profile.guideUsed();
-  } else if (!armed.delete(id)) armed.add(id);
+  armed = armed === id ? null : id;
   FX.play('skill');
   hud();
 }
 function skillHud() {
   const show = g.arcade && !tut && (!online() || playing());
   $('skills').hidden = $('skillHelp').hidden = !show;
-  $('curveBox').hidden = !(show && armed.has('curve'));
+  $('curveBox').hidden = !(show && armed === 'curve');
   if (!show) return;
   const seat = mySeat();
   for (const b of $('skills').children) {
-    const id = b.dataset.id, used = g.used[seat].includes(id), on = armed.has(id) || (id === 'guide' && g.guide && canAct());
+    const id = b.dataset.id, used = g.used[seat].includes(id), on = armed === id;
     b.classList.toggle('used', used && !on); b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
     b.lastChild.textContent = on ? 'seçilib' : used ? 'işlədilib' : id === 'ghost' && !g.groups[seat % 2] ? 'qrup gözləyir' : 'hazır';
@@ -257,6 +280,7 @@ function hud() {
     const el = $('p' + p), box = el.querySelector('.balls'), grp = g.groups[p];
     el.classList.toggle('active', g.turn === p && g.phase !== 'over' && (!online() || playing()));
     el.querySelector('b').textContent = (g.size === 4 && g.turn === p && g.phase !== 'over' ? seatName(core.shooter(g)) + ' · ' : '') + nameOf(p);
+    el.querySelector('.spent').textContent = g.arcade && !tut ? g.used.filter((u, s) => s % 2 === p).flat().map(id => SKILLS[id].icon).join(' ') : '';
     box.textContent = '';
     if (!grp) { box.textContent = 'qrup hələ seçilməyib'; continue; }
     let left = g.balls.filter(b => !b.out && groupOf(b.n) === grp);
@@ -303,7 +327,7 @@ function path(points, style, width, dash) {
 function straightAim(c, ux, uy) {
   let d = Math.min(
     ux > 0 ? (W - R - c.x) / ux : ux < 0 ? (R - c.x) / ux : Infinity,
-    uy > 0 ? (H - R - c.y) / uy : uy < 0 ? (R - c.y) / uy : Infinity), hitBall = null, skipped = !armed.has('ghost');
+    uy > 0 ? (H - R - c.y) / uy : uy < 0 ? (R - c.y) / uy : Infinity), hitBall = null, skipped = armed !== 'ghost';
   const near = [];
   for (const b of g.balls) {
     if (b.out || b === c) continue;
@@ -322,17 +346,17 @@ function straightAim(c, ux, uy) {
 function drawAim() {
   const c = g.balls[0], ux = Math.cos(aim), uy = Math.sin(aim), mine = canAct() || (sent && !strike);
   if (!strike && follow <= 0) {
-    if (mine && (g.guide || armed.has('curve'))) {
-      const raw = rawShot(), key = JSON.stringify([raw, g.shotNo, g.guide]);
+    if (mine && (armed === 'guide' || armed === 'curve')) {
+      const raw = rawShot(), full = armed === 'guide', key = JSON.stringify([raw, g.shotNo]);
       if (key !== traceKey) {
         const s = core.cleanShot(g, raw);
-        traceKey = key; traced = s && core.trace(g, s, g.guide);
+        traceKey = key; traced = s && core.trace(g, s, full);
       }
       if (traced) {
         path(traced.cue, '#ffffffcc', 1.6, [7, 7]);
         path(traced.ball, '#ffe08a', 2.2, []);
         const end = traced.cue.at(-1);
-        if (!g.guide) { ctx.strokeStyle = '#ffffffaa'; ctx.beginPath(); ctx.arc(end[0], end[1], R, 0, 7); ctx.stroke(); }
+        if (!full) { ctx.strokeStyle = '#ffffffaa'; ctx.beginPath(); ctx.arc(end[0], end[1], R, 0, 7); ctx.stroke(); }
       }
     } else {
       const to = straightAim(c, ux, uy);
@@ -348,7 +372,7 @@ function drawAim() {
   }
   drawCue(c.x, c.y, ux, uy);
 }
-const STRIKE = 0.13;
+const STRIKE = 0.08;
 function drawCue(x, y, ux, uy) {
   const power = strike ? strike.power : foePower ?? $('power').value / 100;
   let gap = R + 6 + power * 70;
@@ -481,7 +505,7 @@ $('again').onclick = () => {
 /* ---------- Onlayn ---------- */
 const NO_SERVER = 'Onlayn server hələ qoşulmayıb. Kompüterə qarşı və bir cihazda oynamaq olar.';
 const net = { ws: null, phase: 'off', live: false, you: 0, names: [], token: null, want: null, since: 0, tries: 0, timer: null,
-  slow: null, lobby: null, seen: 0, ping: null, deadline: 0, left: 0, paused: false, queue: [], auto: false, lastAim: '', tick: 0 };
+  slow: null, lobby: null, seen: 0, ping: null, deadline: 0, left: 0, paused: false, queue: [], auto: false, lastAim: '', tick: 0, boot: null, recent: true };
 const CHATS = ['Salam! 👋', 'Uğurlar!', 'Əla zərbə! 👏', 'Bəxtin gətirdi 😄', 'Təşəkkürlər!', 'Tələsmə, düşün', 'Bir də oynayaq?', 'Yaxşı oyun idi 🤝', '😂', '😮', '🔥', '🎱'];
 
 function serverUrl() {
@@ -494,7 +518,7 @@ function conn(cls, text) { $('conn').className = cls; $('conn').textContent = te
 function keepToken(token) {
   net.token = token;
   try {
-    if (token) { sessionStorage.setItem('yb-token', token); localStorage.setItem('yb-seat', JSON.stringify({ token, at: Date.now() })); }
+    if (token) { sessionStorage.setItem('yb-token', token); localStorage.setItem('yb-seat', JSON.stringify({ token, boot: net.boot, at: Date.now() })); }
     else { sessionStorage.removeItem('yb-token'); localStorage.removeItem('yb-seat'); }
   } catch { /* yaddaş bağlıdır: yenidən qoşulma yalnız bu açılışda işləyir */ }
 }
@@ -515,7 +539,7 @@ function closeNet() {
   if (ws) { ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null; ws.close(); }
   conn('', 'qoşulmayıb');
   if (online()) fold(false);
-  $('quit').disabled = true; $('copy').hidden = $('chatOpen').hidden = $('chat').hidden = $('timer').hidden = true;
+  $('quit').disabled = true; $('lobby').hidden = $('chatOpen').hidden = $('chat').hidden = $('timer').hidden = true;
   for (const p of [0, 1]) $('p' + p).querySelector('small').textContent = '';
 }
 // want: qoşulandan sonra göndəriləcək istək (random, create, join)
@@ -541,7 +565,7 @@ function connect() {
   }, 2500);
   ws.onopen = () => {
     net.seen = Date.now();
-    netSend({ t: 'hello', name: $('nick').value, token: net.token || undefined });
+    netSend(net.token ? { t: 'rejoin', name: $('nick').value, token: net.token } : { t: 'hello', name: $('nick').value });
   };
   ws.onmessage = e => { net.seen = Date.now(); receive(JSON.parse(e.data)); };
   ws.onclose = e => {
@@ -552,11 +576,9 @@ function connect() {
   };
 }
 function retry() {
-  const limit = net.phase === 'connecting' ? 90000 : 60000;
-  if (Date.now() - net.since > limit) {
-    closeNet(); keepToken(null);
-    say('Serverə qoşulmaq alınmadı. İnterneti yoxlayıb yenidən cəhd et.');
-    return hud();
+  if (Date.now() - net.since > 90000) {
+    closeNet(); keepToken(null); hud();
+    return notice('Əlaqə alınmadı', 'Serverə qoşulmaq olmur. İnterneti yoxla və yenidən cəhd et.');
   }
   conn('bad', 'əlaqə kəsildi, qayıdır…');
   if (net.phase === 'play') say('Əlaqə kəsildi. Yerin 60 saniyə saxlanılır, yenidən qoşulur…');
@@ -572,7 +594,7 @@ function wake() {
   const asked = Date.now();
   setTimeout(() => { if (net.phase !== 'off' && net.live && net.seen < asked) drop(); }, 2500);
 }
-function drop() { const ws = net.ws; if (!ws) return; ws.onclose({ code: 0 }); ws.onmessage = ws.onclose = null; ws.close(); }
+function drop() { const ws = net.ws; if (!ws || !ws.onclose) return; ws.onclose({ code: 0 }); ws.onmessage = ws.onclose = null; ws.close(); }
 
 function receive(m) {
   if (m.t === 'pong') { net.ping = Date.now() - m.at; conn('ok', `qoşulub · ${net.ping} ms`); return; }
@@ -581,15 +603,18 @@ function receive(m) {
     net.live = true; net.tries = 0;
     conn('ok', 'qoşulub');
     netSend({ t: 'ping', at: Date.now() });
+    const restarted = m.expired && !!net.boot && net.boot !== m.boot;
+    net.boot = m.boot;
     if (m.resumed) return;
     const queued = net.lobby && !net.lobby.code; // təsadüfi növbədə idik: yenidən növbəyə dururuq
     if (m.expired) keepToken(null);
     if (net.want) return netSend(net.want);
     if (queued) return netSend({ t: 'random', size: net.lobby.size, arcade: net.lobby.arcade });
-    const silent = net.auto;
+    const silent = net.auto && !net.recent;
     closeNet(); hud();
-    say(silent ? 'Təsadüfi rəqib tap, otaq yarat və ya kodla qoşul.' : 'Yerin müddəti bitdi, oyun başa çatdı.');
-    return;
+    if (silent) return say('Təsadüfi rəqib tap, otaq yarat və ya kodla qoşul.');
+    if (restarted) return notice('Server yenidən başladı', 'Ona görə otaq və davam edən oyun itdi. Yeni otaq yaradıb dostlarını yenidən çağır.');
+    return notice('Yerin müddəti bitdi', 'Vaxtında qayıtmadığın üçün oyun başa çatdı.');
   }
   if (m.t === 'seat') { net.want = null; net.auto = false; keepToken(m.token); return; }
   if (m.t === 'lobby') {
@@ -598,16 +623,12 @@ function receive(m) {
       $('seats').value = m.size; $('game').value = m.arcade ? 'arcade' : 'classic';
       newGame();
     }
-    const count = `${m.count}/${m.size} oyunçu`;
-    if (m.code) {
-      $('code').value = m.code; $('copy').hidden = false;
-      say(`Otaq kodu: ${m.code}. Kodu dostlarına göndər (${count}).`);
-    } else say(`Rəqib axtarılır… ${count}. Otaq dolan kimi oyun başlayacaq.`);
+    showLobby(m);
     return hud();
   }
-  if (m.t === 'error') { closeNet(); say(m.text); return hud(); }
-  if (m.t === 'ended') { closeNet(); keepToken(null); say('Uzun müddət vurmadığın üçün oyundan çıxarıldın.'); return hud(); }
-  if (m.t === 'sync') { net.queue = []; return start(m, true); }
+  if (m.t === 'error') { closeNet(); hud(); return notice('Qoşulmaq olmadı', m.text); }
+  if (m.t === 'ended') { closeNet(); keepToken(null); hud(); return notice('Oyundan çıxarıldın', 'Uzun müddət zərbə vurmadın.'); }
+  if (m.t === 'state') { net.queue = []; return start(m, true); }
   if (m.t === 'presence') { net.names = m.names; setClock(m); if (!busy()) hud(); presence(m); return; }
   if (m.t === 'chat') return bubble(m.seat, CHATS[m.i]);
   if (m.t === 'votes') return say(`Yenidən oynamaq istəyənlər: ${m.votes}/${m.need}.`);
@@ -621,12 +642,46 @@ function receive(m) {
   net.queue.push(m);
   pump();
 }
+/* Lobbi: kod, oyunçular, «Hazıram», sahib üçün «Oyunu başlat» */
+function showLobby(m) {
+  const me = m.players[m.you], host = me.host, missing = m.size - m.players.length;
+  const ok = !missing && m.players.every(p => p.online && (p.host || p.ready));
+  fold(true);
+  $('code').value = m.code;
+  $('lobbyTitle').textContent = m.code ? (host ? 'Sənin otağın' : `${m.players[0].name} — otaq`) : 'Rəqib axtarılır…';
+  $('lobbyText').textContent = !m.code ? `${m.players.length}/${m.size} oyunçu. Hamı tapılan kimi oyun başlayacaq.`
+    : missing ? `Daha ${missing} oyunçu lazımdır. Kodu və ya linki göndər.`
+    : host ? (ok ? 'Hamı hazırdır!' : 'Oyunçuların hazır olmasını gözlə.') : me.ready ? 'Sahibin oyunu başlatmasını gözlə.' : 'Hazır olanda «Hazıram» bas.';
+  $('lobbyCode').textContent = m.code; $('lobbyCode').hidden = !m.code;
+  $('lobbyList').textContent = '';
+  for (let i = 0; i < m.size; i++) {
+    const p = m.players[i], li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+    a.textContent = p ? p.name + (i === m.you ? ' (sən)' : '') : 'boş yer';
+    b.textContent = !p ? '…' : !p.online ? 'əlaqə yoxdur' : p.host ? 'sahib' : !m.code ? '' : p.ready ? 'hazır ✓' : 'hazır deyil';
+    li.classList.toggle('ok', !!p && p.online && (p.host || p.ready));
+    li.append(a, b); $('lobbyList').appendChild(li);
+  }
+  $('lobbyNickBox').hidden = !m.code; if (document.activeElement !== $('lobbyNick')) $('lobbyNick').value = $('nick').value;
+  $('ready').hidden = !m.code || host; $('ready').textContent = me.ready ? 'Hazır deyiləm' : 'Hazıram';
+  $('begin').hidden = !m.code || !host; $('begin').disabled = !ok;
+  $('copy').hidden = !m.code; $('fresh').hidden = true; $('out').hidden = false;
+  $('lobby').hidden = false; $('win').hidden = true;
+  say('');
+}
+// Oyun itəndə və ya otaq tapılmayanda aydın mesaj və növbəti addım
+function notice(title, text) {
+  $('lobbyTitle').textContent = title; $('lobbyText').textContent = text;
+  $('lobbyList').textContent = '';
+  for (const id of ['lobbyCode', 'lobbyNickBox', 'ready', 'begin', 'copy']) $(id).hidden = true;
+  $('fresh').hidden = $('out').hidden = false;
+  $('lobby').hidden = false; $('win').hidden = true;
+  say(title + '. ' + text);
+}
 // Zərbələr sıra ilə göstərilir: növbəti yalnız toplar dayananda başlayır
 function pump() {
   while (net.queue.length && !strike && g.phase !== 'roll') {
     const m = net.queue.shift();
     if (m.t === 'start') start(m, false);
-    else if (m.t === 'guide') { g.used = m.used; g.guide = true; if (m.seat === net.you) { FX.play('skill'); Profile.guideUsed(); } hud(); }
     else if (m.t === 'timeout') { g = m.game; sent = false; setClock(m, m.at); afterShot(m.out); }
     else if (m.t === 'forfeit') {
       const counted = g.phase === 'over'; // partiya artıq bitmişdi: rəqib sadəcə getdi, qələbə ikinci dəfə yazılmır
@@ -641,7 +696,7 @@ function pump() {
       const age = performance.now() - m.at;
       const power = Math.min(1, Math.hypot(m.s.vx, m.s.vy) / core.MAX_SPEED);
       hit(m.s, power);
-      if (document.hidden || age > 1500 || net.queue.some(q => q.t !== 'guide')) finishNow(); // geridə qalmışıq
+      if (document.hidden || age > 1500 || net.queue.length) finishNow(); // geridə qalmışıq
     }
   }
 }
@@ -650,7 +705,7 @@ function start(m, resumed) {
   net.phase = 'play'; net.live = true; net.you = m.you; net.names = m.names; net.lobby = null; net.want = null; net.auto = false;
   $('seats').value = m.game.size; $('game').value = m.game.arcade ? 'arcade' : 'classic';
   g = m.game; wins = m.wins; round = m.round; aim = 0;
-  $('win').hidden = true; $('copy').hidden = true; $('chatOpen').hidden = false; $('quit').disabled = false;
+  $('win').hidden = $('lobby').hidden = true; $('chatOpen').hidden = false; $('quit').disabled = false;
   fold(true);
   if (!resumed) { FX.resetLooks(); Profile.startGame(); }
   setClock(m);
@@ -659,7 +714,7 @@ function start(m, resumed) {
   if (g.phase === 'over') say('Partiya bitib. Yenidən oynamaq üçün «Yenidən oyna» düyməsini bas.');
   else if (resumed) say(`Oyuna qayıtdın. Növbə: ${turnName()}.`);
   else { banner(who === 'sənin' ? 'Sən başlayırsan' : `${who} başlayır`); FX.play('turn'); say(`Oyun başladı. İlk zərbə: ${turnName()}.`); }
-  if (g.phase === 'over') { $('winTitle').textContent = g.winner === net.you % 2 ? '🏆 Qalib gəldin!' : 'Bu dəfə alınmadı'; $('winText').textContent = ''; $('again').hidden = $('again').disabled = false; $('again').textContent = 'Yenidən oyna'; $('win').hidden = false; }
+  if (g.phase === 'over') showWin('');
 }
 function presence(m) {
   const p = m.names[m.seat], el = $('p' + m.seat % 2).querySelector('small');
@@ -722,6 +777,7 @@ document.addEventListener('visibilitychange', () => {
   if (online()) { finishNow(); pump(); wake(); }
 });
 addEventListener('online', wake);
+addEventListener('offline', () => { if (net.phase !== 'off') drop(); });
 
 const lobbyWish = t => ({ t, size: Number($('seats').value), arcade: $('game').value === 'arcade' });
 $('random').onclick = () => goOnline(lobbyWish('random'));
@@ -749,7 +805,15 @@ CHATS.forEach((text, i) => {
 });
 $('chatOpen').onclick = () => { $('chat').hidden = !$('chat').hidden; };
 $('nick').value = Profile.data.name;
-$('nick').onchange = () => { Profile.data.name = $('nick').value.trim(); Profile.save(); };
+$('nick').onchange = $('lobbyNick').onchange = e => {
+  const name = e.target.value.trim();
+  Profile.data.name = $('nick').value = $('lobbyNick').value = name; Profile.save();
+  if (net.phase === 'lobby') netSend({ t: 'name', name });
+};
+$('ready').onclick = () => { FX.unlock(); netSend({ t: 'ready', on: !net.lobby.players[net.lobby.you].ready }); };
+$('begin').onclick = () => { FX.unlock(); netSend({ t: 'start' }); };
+$('fresh').onclick = () => $('create').click();
+$('out').onclick = () => { $('quit').onclick(); };
 
 /* ---------- Təlim ---------- */
 const TUTORIAL = [
@@ -820,7 +884,7 @@ $('tutNext').onclick = () => {
 $('tutQuit').onclick = () => newGame();
 
 /* ---------- Profil ---------- */
-const EFFECTS = [['auto', 'Cihazın ayarı ilə'], ['on', 'Həmişə göstər'], ['off', 'Göstərmə']];
+const EFFECTS = [['on', 'Açıq'], ['off', 'Bağlı'], ['auto', 'Cihazın ayarı ilə']];
 function openProfile() {
   const d = Profile.data, s = d.stats, lv = Profile.level(), box = $('profile');
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
@@ -834,7 +898,7 @@ function openProfile() {
     <small>${lv.into} / ${lv.need} XP</small>
     <h3>İstək</h3><div class="swatches">${Profile.CUES.map(c => swatch('cue', c, `linear-gradient(90deg, ${c.butt} 40%, ${c.shaft} 40%)`)).join('')}</div>
     <h3>Mahud</h3><div class="swatches">${Profile.FELTS.map(f => swatch('felt', f, f.inner)).join('')}</div>
-    <h3>Effektlər</h3><div class="swatches">${EFFECTS.map(([id, name]) => `<button data-kind="effects" data-id="${id}" class="${d.effects === id ? 'on' : ''}">${name}</button>`).join('')}</div>
+    <h3>Animasiyalar</h3><div class="swatches">${EFFECTS.map(([id, name]) => `<button data-kind="effects" data-id="${id}" class="${d.effects === id ? 'on' : ''}">${name}</button>`).join('')}</div>
     <h3>Statistika</h3>
     <div class="stats">${stat('partiya', s.games)}${stat('qələbə', s.wins)}${stat('qələbə faizi', pct(s.wins, s.games))}${stat('onlayn qələbə', `${s.onlineWins}/${s.onlineGames}`)}${stat('salınan top', s.potted)}${stat('dəqiqlik', pct(s.scored, s.shots))}${stat('xəta', s.fouls)}${stat('ən uzun top seriyası', s.bestRun)}${stat('ən uzun qələbə seriyası', s.bestStreak)}</div>
     <h3>Nailiyyətlər (${Object.keys(d.ach).length}/${Profile.ACHIEVEMENTS.length})</h3>
@@ -882,7 +946,7 @@ applyVolume();
 FX.setEffects(Profile.data.effects);
 if (FX.calm() && Profile.data.effects === 'auto' && !Profile.data.told) {
   Profile.data.told = true; Profile.save();
-  toast('Cihazında animasiyalar söndürülüb, ona görə effektlər gizlidir. Açmaq üçün: Profil → Effektlər.');
+  toast('Cihazında animasiyalar söndürülüb, ona görə effektlər gizlidir. Açmaq üçün: Profil → Animasiyalar.');
 }
 fold(true);
 resize();
@@ -891,11 +955,12 @@ new ResizeObserver(resize).observe(document.querySelector('.stage'));
 requestAnimationFrame(frame);
 (function boot() {
   const invite = (new URLSearchParams(location.search).get('otaq') || '').toUpperCase().slice(0, 5);
-  let token = null;
+  let token = null, age = Infinity;
   try {
     token = sessionStorage.getItem('yb-token');
     // Tətbiq tam bağlanıb açılıbsa: başqa canlı pəncərə yoxdursa, yerə qayıdırıq
-    const old = JSON.parse(localStorage.getItem('yb-seat')), age = old ? Date.now() - old.at : 0;
+    const old = JSON.parse(localStorage.getItem('yb-seat'));
+    if (old) { age = Date.now() - old.at; net.boot = old.boot; }
     if (!token && age > 9000 && age < 300000) token = old.token;
   } catch { /* yaddaş bağlıdır */ }
   if (invite) history.replaceState(null, '', location.pathname);
@@ -908,7 +973,7 @@ requestAnimationFrame(frame);
   newGame();
   $('code').value = invite;
   if (!serverUrl()) return say(NO_SERVER);
-  Object.assign(net, { phase: 'connecting', since: Date.now(), token, auto: !invite, want: invite ? { t: 'join', code: invite } : null });
+  Object.assign(net, { phase: 'connecting', since: Date.now(), token, auto: !invite, recent: age < 300000, want: invite ? { t: 'join', code: invite } : null });
   $('quit').disabled = false;
   say(token ? 'Oyuna qayıdılır…' : 'Otağa qoşulur…');
   hud();

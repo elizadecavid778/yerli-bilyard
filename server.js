@@ -24,6 +24,7 @@ const FILES = {
   '/icon-512.png': ['icon-512.png', 'image/png']
 };
 const CHAT_COUNT = 12;
+const MAX_MESSAGE = 1024; // bundan uzun mesaj oxunmur
 const STRIKE_MS = 600; // istək animasiyası üçün ehtiyat
 
 function createServer(options = {}) {
@@ -31,10 +32,11 @@ function createServer(options = {}) {
     turnMs: 30000,        // bir zərbə üçün vaxt
     graceMs: 60000,       // oyunda əlaqəsi kəsilənin yeri bu qədər saxlanır
     lobbyGraceMs: 300000, // otaq kodu paylaşılarkən (WhatsApp-a keçid) otaq bağlanmasın
-    aiDelayMs: 1500, heartbeatMs: 15000, maxPlayers: 500, maxTimeouts: 3,
+    aiDelayMs: 1500, heartbeatMs: 5000, maxPlayers: 500, maxTimeouts: 3,
     animScale: 1,         // testlərdə 0: animasiya vaxtı gözlənmir
     ...options
   };
+  const bootId = crypto.randomUUID(); // server yenidən başlayanda dəyişir
   const seats = new Map(); // gizli token -> oturacaq
   const rooms = new Map(); // otaq kodu -> dolmağı gözləyən otaq
   const queues = new Map(); // "say/növ" -> təsadüfi rəqib gözləyən otaq
@@ -51,7 +53,7 @@ function createServer(options = {}) {
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(path.join(__dirname, name)).on('error', () => res.destroy()).pipe(res);
   });
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 65536 });
   wss.on('error', () => { /* server xətası aşağıda, http tərəfdə görünür */ });
 
   const send = (ws, msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
@@ -72,16 +74,23 @@ function createServer(options = {}) {
       turnTimer: null, aiTimer: null, deadline: 0, left: 0, paused: false };
   }
   function lobbyInfo(room) {
-    return { t: 'lobby', code: room.code, size: room.size, arcade: room.arcade, count: room.seats.length, names: room.seats.map(s => s.name) };
+    return { t: 'lobby', code: room.code, size: room.size, arcade: room.arcade,
+      players: room.seats.map((s, i) => ({ name: s.name, online: !!s.ws, host: !!room.code && i === 0, ready: s.ready })) };
   }
+  const castLobby = room => room.seats.forEach((s, i) => send(s.ws, { ...lobbyInfo(room), you: i }));
+  // Kodlu otaqda sahib başladır: otaq dolu, hamı yerində və hazır olmalıdır
+  const canStart = room => room.seats.length === room.size && room.seats.every((s, i) => s.ws && (i === 0 || s.ready));
   function sit(room, ws, name) {
-    const seat = { token: crypto.randomUUID(), name, ws, room, ai: false, dropTimer: null, timeouts: 0, chatAt: 0 };
+    const seat = { token: crypto.randomUUID(), name, ws, room, ai: false, dropTimer: null, timeouts: 0, chatAt: 0, ready: false };
     seats.set(seat.token, seat);
     room.seats.push(seat);
     ws.seat = seat;
     send(ws, { t: 'seat', token: seat.token });
-    if (room.seats.length < room.size) return cast(room, lobbyInfo(room));
-    // Otaq doldu: artıq heç kim qoşula bilməz
+    if (room.code || room.seats.length < room.size) return castLobby(room);
+    begin(room); // təsadüfi rəqib: dolan kimi başlayır
+  }
+  function begin(room) {
+    // Artıq heç kim qoşula bilməz
     if (room.code) rooms.delete(room.code);
     for (const [k, r] of queues) if (r === room) queues.delete(k);
     room.started = true;
@@ -138,7 +147,6 @@ function createServer(options = {}) {
   }
   function aiTurn(room) {
     const plan = core.aiPlan(room.g, 1);
-    if (plan.guide) core.useGuide(room.g);
     cast(room, { t: 'aim', seat: core.shooter(room.g), angle: plan.angle, power: plan.power, x: plan.x, y: plan.y });
     room.aiTimer = setTimeout(() => shoot(room, plan), Math.min(700, cfg.aiDelayMs));
   }
@@ -153,8 +161,8 @@ function createServer(options = {}) {
     const room = seat.room;
     clearTimeout(seat.dropTimer);
     if (!room.started && !room.code) return leave(seat); // təsadüfi növbədə yalnız canlı oyunçular qalır
-    seat.dropTimer = setTimeout(() => leave(seat), room.started ? cfg.graceMs : cfg.lobbyGraceMs);
-    if (!room.started) return;
+    seat.dropTimer = setTimeout(() => leave(seat), room.started || seat !== room.seats[0] ? cfg.graceMs : cfg.lobbyGraceMs);
+    if (!room.started) { seat.ready = false; return castLobby(room); }
     if (room.g.phase === 'aim' && room.seats[core.shooter(room.g)] === seat && !room.paused) {
       // Vaxt dayanır, qayıdanda qaldığı yerdən davam edir
       clearTimeout(room.turnTimer);
@@ -168,9 +176,9 @@ function createServer(options = {}) {
     clearTimeout(seat.dropTimer);
     if (seat.ws && seat.ws !== ws) { const old = seat.ws; old.seat = null; old.close(4001, 'replaced'); }
     seat.ws = ws; ws.seat = seat; seat.name = name;
-    if (!room.started) return cast(room, lobbyInfo(room));
+    if (!room.started) return castLobby(room);
     if (room.paused && room.g.phase === 'aim' && room.seats[core.shooter(room.g)] === seat) armTurn(room, 0, Math.max(room.left, Math.min(5000, cfg.turnMs)));
-    send(ws, snapshot(room, seat, 'sync'));
+    send(ws, snapshot(room, seat, 'state'));
     presence(room, seat);
   }
   // Oyunçu birdəfəlik gedir: özü çıxıb və ya vaxtında qayıtmayıb
@@ -182,7 +190,7 @@ function createServer(options = {}) {
     if (room.closed) return;
     if (!room.started) {
       room.seats.splice(i, 1);
-      return room.seats.length ? cast(room, lobbyInfo(room)) : closeRoom(room);
+      return room.seats.length ? castLobby(room) : closeRoom(room);
     }
     if (room.size === 2) {
       // İkilikdə: partiya bitməyibsə, qalan oyunçu qalib sayılır
@@ -219,16 +227,17 @@ function createServer(options = {}) {
     },
     join(ws, m) {
       const room = rooms.get(String(m.code || '').toUpperCase());
-      if (!room) return send(ws, { t: 'error', code: 'noroom', text: 'Belə otaq tapılmadı və ya artıq doludur.' });
+      if (!room) return send(ws, { t: 'error', code: 'noroom', text: 'Belə otaq tapılmadı və ya oyun artıq başlayıb.' });
+      if (room.seats.length >= room.size) return send(ws, { t: 'error', code: 'full', text: 'Bu otaq doludur.' });
       sit(room, ws, ws.name);
     }
   };
   function handle(ws, m) {
     if (m.t === 'ping') return send(ws, { t: 'pong', at: m.at });
-    if (m.t === 'hello') {
+    if (m.t === 'hello' || m.t === 'rejoin') {
       ws.name = cleanName(m.name);
-      const seat = typeof m.token === 'string' ? seats.get(m.token) : null;
-      send(ws, { t: 'welcome', resumed: !!seat, expired: !!m.token && !seat });
+      const seat = m.t === 'rejoin' && typeof m.token === 'string' ? seats.get(m.token) : null;
+      send(ws, { t: 'welcome', resumed: !!seat, expired: m.t === 'rejoin' && !seat, boot: bootId });
       if (seat) resume(seat, ws, ws.name);
       return;
     }
@@ -242,18 +251,22 @@ function createServer(options = {}) {
     if (!seat) return;
     if (m.t === 'leave') return leave(seat);
     const room = seat.room, i = room.seats.indexOf(seat);
-    if (!room.started) return;
+    if (!room.started) {
+      if (!room.code) return;
+      if (m.t === 'ready' && i > 0) { seat.ready = !!m.on; castLobby(room); }
+      else if (m.t === 'start' && i === 0 && canStart(room)) begin(room);
+      else if (m.t === 'name') { seat.name = ws.name = cleanName(m.name); castLobby(room); }
+      return;
+    }
     const myAim = room.g.phase === 'aim' && core.shooter(room.g) === i;
     if (m.t === 'shot') {
       // Növbəsi olmayan, köhnə və ya yararsız zərbə qəbul edilmir; oyunçuya düzgün vəziyyət göndərilir
-      if (!myAim || m.n !== room.g.shotNo || !shoot(room, m)) send(ws, snapshot(room, seat, 'sync'));
+      if (!myAim || m.n !== room.g.shotNo || !shoot(room, m)) send(ws, snapshot(room, seat, 'state'));
       else seat.timeouts = 0;
     } else if (m.t === 'aim') {
       if (!myAim || ![m.angle, m.power, m.x, m.y].every(Number.isFinite)) return;
       cast(room, { t: 'aim', seat: i, angle: m.angle, power: Math.min(1, Math.max(0.05, m.power)),
         x: Math.min(core.W - core.R, Math.max(core.R, m.x)), y: Math.min(core.H - core.R, Math.max(core.R, m.y)) }, seat);
-    } else if (m.t === 'guide') {
-      if (myAim && core.useGuide(room.g)) cast(room, { t: 'guide', seat: i, used: room.g.used });
     } else if (m.t === 'chat') {
       if (!Number.isInteger(m.i) || m.i < 0 || m.i >= CHAT_COUNT || Date.now() - seat.chatAt < 1000) return;
       seat.chatAt = Date.now();
@@ -273,6 +286,7 @@ function createServer(options = {}) {
       ws.tokens = Math.min(60, ws.tokens + (now - ws.at) * 0.03); ws.at = now;
       if (ws.tokens < 1) { if (++ws.dropped > 300) ws.terminate(); return; }
       ws.tokens--;
+      if (data.length > MAX_MESSAGE) return;
       let m;
       try { m = JSON.parse(data); } catch { return; }
       if (m && typeof m === 'object' && typeof m.t === 'string') handle(ws, m);

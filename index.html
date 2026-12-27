@@ -56,7 +56,6 @@
     <label>Kod <input type="text" id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
     <button id="join">Qoşul</button>
     <button id="quit" disabled>Çıx</button>
-    <button id="copy" class="main" hidden>Dəvət linkini göndər</button>
   </div>
 </header>
 
@@ -68,17 +67,34 @@
     <button id="tutQuit">Təlimi bağla</button>
   </div>
   <div class="players" id="players">
-    <div class="player" id="p0"><b></b><div class="balls"></div><small></small></div>
+    <div class="player" id="p0"><b></b><div class="balls"></div><span class="spent"></span><small></small></div>
     <div class="mid"><span id="timer" hidden></span><span id="score">0 : 0</span></div>
-    <div class="player right" id="p1"><b></b><div class="balls"></div><small></small></div>
+    <div class="player right" id="p1"><b></b><div class="balls"></div><span class="spent"></span><small></small></div>
   </div>
   <div class="stage">
     <canvas id="c" aria-label="Bilyard masası"></canvas>
     <div id="banner"></div>
-    <div id="win" hidden>
+    <div id="lobby" class="panel" hidden>
+      <div>
+        <h2 id="lobbyTitle"></h2>
+        <p id="lobbyText"></p>
+        <b id="lobbyCode"></b>
+        <ul id="lobbyList"></ul>
+        <label id="lobbyNickBox">Ləqəb <input type="text" id="lobbyNick" maxlength="14" autocomplete="off" placeholder="Adın"></label>
+        <div class="bar">
+          <button id="ready" class="main">Hazıram</button>
+          <button id="begin" class="main">Oyunu başlat</button>
+          <button id="copy">Dəvət et</button>
+          <button id="fresh" class="main">Yeni otaq yarat</button>
+          <button id="out">Çıx</button>
+        </div>
+      </div>
+    </div>
+    <div id="win" class="panel" hidden>
       <div>
         <h2 id="winTitle"></h2>
         <p id="winText"></p>
+        <table id="winStats"></table>
         <button id="again" class="main">Yenidən oyna</button>
         <button id="winClose">Masaya bax</button>
       </div>

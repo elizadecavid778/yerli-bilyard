@@ -22,7 +22,7 @@ class Player {
       const ws = this.ws = new WebSocket(this.server.url);
       ws.on('error', fail);
       ws.on('close', code => { this.closed = code; });
-      ws.on('open', () => { this.send({ t: 'hello', name: this.name, token }); });
+      ws.on('open', () => { this.send(token ? { t: 'rejoin', name: this.name, token } : { t: 'hello', name: this.name }); });
       ws.on('message', data => {
         const m = JSON.parse(data);
         if (m.t === 'seat') this.token = m.token;
@@ -53,6 +53,9 @@ async function room(server, size, extra = {}) {
   const { code } = await lobby;
   const starts = all.map(p => p.next('start'));
   for (const p of all.slice(1)) { const seat = p.next('seat'); p.send({ t: 'join', code }); await seat; }
+  const ready = all[0].next('lobby', m => m.players.length === size && m.players.every((x, i) => !i || x.ready));
+  for (const p of all.slice(1)) p.send({ t: 'ready', on: true });
+  await ready; all[0].send({ t: 'start' });
   await Promise.all(starts);
   return { all, code };
 }
@@ -65,7 +68,6 @@ async function playOut(all, level = 2) {
     assert.ok(p, 'növbəsi olan oyunçu olmalıdır');
     const got = all.map(x => x.next('shot'));
     const plan = core.aiPlan(p.game, level);
-    if (plan.guide) p.send({ t: 'guide' });
     p.shot(plan);
     const res = await Promise.all(got);
     for (const r of res) assert.deepEqual(r.game, res[0].game, 'hamı eyni vəziyyəti almalıdır');
@@ -109,46 +111,104 @@ for (const size of [2, 4]) {
   });
 }
 
-test('səhv kod və dolu otaq', async t => {
+test('səhv kod, dolu otaq, başlamış oyun', async t => {
   const server = await boot(t), p = new Player(server, 'A');
   await p.open();
   let err = p.next('error'); p.send({ t: 'join', code: 'ZZZZZ' });
   assert.equal((await err).code, 'noroom');
   err = p.next('error'); p.send({ t: 'join' });
   assert.equal((await err).code, 'noroom');
+  const a = new Player(server, 'H'), b = new Player(server, 'G'); await a.open(); await b.open();
+  const lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const full = (await lobby).code;
+  const seat = b.next('seat'); b.send({ t: 'join', code: full }); await seat;
+  err = p.next('error'); p.send({ t: 'join', code: full });
+  assert.equal((await err).code, 'full');
   const { code } = await room(server, 2);
   err = p.next('error'); p.send({ t: 'join', code });
   assert.equal((await err).code, 'noroom');
 });
+test('lobbi: oyunu yalnız sahib və yalnız hamı hazır olanda başladır; sahib çıxsa, növbəti sahib olur', async t => {
+  const server = await boot(t), [a, b, c] = ['A', 'B', 'C'].map(n => new Player(server, n));
+  for (const p of [a, b, c]) await p.open();
+  let lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const { code } = await lobby;
+  lobby = a.next('lobby', m => m.players.length === 2); b.send({ t: 'join', code });
+  let m = await lobby;
+  assert.deepEqual(m.players, [{ name: 'A', online: true, host: true, ready: false }, { name: 'B', online: true, host: false, ready: false }]);
+  const quiet = async p => { const pong = p.next('pong'); p.send({ t: 'ping', at: 1 }); await pong; assert.equal(a.game, null, 'oyun başlamamalı idi'); };
+  a.send({ t: 'start' }); await quiet(a); // B hazır deyil
+  lobby = a.next('lobby'); b.send({ t: 'ready', on: true }); assert.equal((await lobby).players[1].ready, true);
+  b.send({ t: 'start' }); await quiet(b); // B sahib deyil
+  lobby = a.next('lobby'); b.send({ t: 'ready', on: false }); assert.equal((await lobby).players[1].ready, false);
+  a.send({ t: 'start' }); await quiet(a);
+  lobby = a.next('lobby'); b.send({ t: 'name', name: '  Yeni<ad> ' }); assert.equal((await lobby).players[1].name, 'Yeniad');
+  // Sahib çıxır: B sahib olur və C ilə başlayır
+  lobby = b.next('lobby', x => x.players.length === 1); a.send({ t: 'leave' });
+  m = await lobby; assert.equal(m.players[0].host, true); assert.equal(m.you, 0);
+  lobby = b.next('lobby', x => x.players.length === 2 && x.players[1].ready);
+  const seat = c.next('seat'); c.send({ t: 'join', code }); await seat; c.send({ t: 'ready', on: true }); await lobby;
+  const starts = [b.next('start'), c.next('start')]; b.send({ t: 'start' }); await Promise.all(starts);
+});
+test('lobbi: əlaqəsi kəsilən qonağın hazırlığı ləğv olunur, qayıdanda yeri qalır', async t => {
+  const server = await boot(t), a = new Player(server, 'A'), b = new Player(server, 'B');
+  await a.open(); await b.open();
+  let lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const { code } = await lobby;
+  lobby = a.next('lobby', m => m.players[1]?.ready); b.send({ t: 'join', code }); await b.next('seat'); b.send({ t: 'ready', on: true }); await lobby;
+  lobby = a.next('lobby'); b.drop();
+  assert.deepEqual((await lobby).players[1], { name: 'B', online: false, host: false, ready: false });
+  a.send({ t: 'start' });
+  const b2 = new Player(server, 'B'), back = b2.next('lobby');
+  assert.equal((await b2.open(b.token)).resumed, true);
+  const m = await back; assert.equal(m.you, 1); assert.equal(m.players[1].online, true); assert.equal(a.game, null);
+});
+test('server yenidən başlayanda köhnə yer tanınmır və boot nömrəsi dəyişir', async t => {
+  const one = await boot(t), { all: [a] } = await room(one, 2);
+  const first = a.log.find(m => m.t === 'welcome').boot;
+  const two = await boot(t), late = await new Player(two, 'P1').open(a.token);
+  assert.equal(late.resumed, false); assert.equal(late.expired, true);
+  assert.ok(first && late.boot && first !== late.boot);
+});
+test('mesajlar: naməlum, çox uzun və çox tez-tez gələnlər oyuna təsir etmir', async t => {
+  const server = await boot(t), { all: [a, b] } = await room(server, 2);
+  const before = JSON.stringify(a.game);
+  a.send({ t: 'hack', game: {} });
+  a.send({ t: 'shot', n: 0, angle: 0, power: 1, pad: 'x'.repeat(5000) }); // 1 KB-dan uzun
+  let pong = a.next('pong'); a.send({ t: 'ping', at: 1 }); await pong;
+  assert.equal(b.log.filter(m => m.t === 'shot').length, 0);
+  assert.equal(JSON.stringify(b.game), before);
+  const got = b.log.filter(m => m.t === 'aim').length;
+  for (let i = 0; i < 250; i++) a.send({ t: 'aim', angle: 1, power: 1, x: 250, y: 250 });
+  await sleep(200);
+  assert.ok(b.log.filter(m => m.t === 'aim').length - got < 80, 'artıq mesajlar atılmalıdır');
+  await sleep(300);
+  const shot = b.next('shot'); a.shot({ angle: 0, power: 1 }); await shot; // bağlantı sağ qalıb
+});
 test('server hakimdir: növbəsiz, köhnə, yararsız və şişirdilmiş zərbələr', async t => {
   const server = await boot(t), { all: [a, b] } = await room(server, 2);
   const start = JSON.stringify(a.game);
-  let sync = b.next('sync'); b.shot({ angle: 0, power: 1 });
+  let sync = b.next('state'); b.shot({ angle: 0, power: 1 });
   assert.equal(JSON.stringify((await sync).game), start, 'növbəsi olmayan masanı dəyişə bilməz');
-  sync = a.next('sync'); a.shot({ n: 7 }); await sync;
-  sync = a.next('sync'); a.send({ t: 'shot', n: 0, angle: 'x', power: 1 }); await sync;
-  sync = a.next('sync'); a.send({ t: 'shot', n: 0, angle: null, power: 1 });
+  sync = a.next('state'); a.shot({ n: 7 }); await sync;
+  sync = a.next('state'); a.send({ t: 'shot', n: 0, angle: 'x', power: 1 }); await sync;
+  sync = a.next('state'); a.send({ t: 'shot', n: 0, angle: null, power: 1 });
   assert.equal(JSON.stringify((await sync).game), start);
   const shot = b.next('shot');
-  a.shot({ angle: 0, power: 1e9, x: 900, y: 20, skills: ['power', 'second', 'ghost'], wins: [9, 9], game: { winner: 0 } });
+  a.shot({ angle: 0, power: 1e9, x: 900, y: 20, skill: 'power', wins: [9, 9], game: { winner: 0 } });
   const m = await shot;
   assert.equal(m.s.vx, core.MAX_SPEED); assert.deepEqual([m.s.x, m.s.y], [250, 250]);
-  assert.deepEqual(m.s.skills, [], 'Klassikdə bacarıq keçmir'); assert.deepEqual(m.wins, [0, 0]);
+  assert.equal(m.s.skill, null, 'Klassikdə bacarıq keçmir'); assert.deepEqual(m.wins, [0, 0]);
   // Zibil mesajlar serveri yıxmamalıdır
   for (const junk of ['{', '5', 'null', '{"t":"constructor"}', '{"t":"chat","i":99}', '{"t":"aim"}']) a.ws.send(junk);
   const pong = a.next('pong'); a.send({ t: 'ping', at: 1 }); await pong;
 });
-test('Arkada onlayn: bacarıq bir dəfə işləyir, ikincisini server rədd edir', async t => {
+test('Arkada onlayn: bacarıq hamıya görünür, bir dəfə işləyir, təkrarını server rədd edir', async t => {
   const server = await boot(t), { all: [a, b] } = await room(server, 2, { arcade: true });
-  const guide = b.next('guide'); a.send({ t: 'guide' });
-  assert.deepEqual((await guide).used, [['guide'], []]);
-  let shot = a.next('shot');
-  a.shot({ angle: Math.PI, power: 0.1, skills: ['second', 'power'] });
+  let shot = b.next('shot');
+  a.shot({ angle: Math.PI, power: 0.1, skill: 'second' });
   let m = await shot;
-  assert.equal(m.out.saved, true); assert.deepEqual(m.game.used[0].slice().sort(), ['guide', 'power', 'second']);
-  assert.equal(core.shooter(m.game), 0);
-  shot = a.next('shot'); a.shot({ angle: Math.PI, power: 0.1, skills: ['second', 'power'] }); m = await shot;
-  assert.deepEqual(m.s.skills, []); assert.equal(m.out.saved, false); assert.equal(m.game.turn, 1);
+  assert.equal(m.s.skill, 'second'); assert.equal(m.seat, 0); assert.equal(m.out.saved, true);
+  assert.deepEqual(m.game.used, [['second'], []]); assert.equal(core.shooter(m.game), 0);
+  shot = b.next('shot'); a.shot({ angle: Math.PI, power: 0.1, skill: 'second' }); m = await shot;
+  assert.equal(m.s.skill, null); assert.equal(m.out.saved, false); assert.equal(m.game.turn, 1);
 });
 test('qayıdış: 60 saniyə pəncərəsində eyni yerə, vaxt dayanmış halda', async t => {
   const server = await boot(t, { turnMs: 3000, graceMs: 5000 }), { all: [a, b] } = await room(server, 2);
@@ -156,7 +216,7 @@ test('qayıdış: 60 saniyə pəncərəsində eyni yerə, vaxt dayanmış halda'
   const p = await away;
   assert.equal(p.names[0].online, false); assert.equal(p.paused, true); assert.equal(p.grace, 5000);
   await sleep(300);
-  const back = b.next('presence'), a2 = new Player(server, 'P1'), sync = a2.next('sync');
+  const back = b.next('presence'), a2 = new Player(server, 'P1'), sync = a2.next('state');
   assert.equal((await a2.open(a.token)).resumed, true);
   const s = await sync;
   assert.equal(s.you, 0); assert.equal(s.paused, false); assert.ok(s.left > 2000);
@@ -167,13 +227,13 @@ test('qayıdış: rəqib vurarkən kəsilən oyunçu yekun masanı alır', async
   const server = await boot(t), { all: [a, b] } = await room(server, 2);
   b.drop(); await a.next('presence');
   const shot = a.next('shot'); a.shot({ angle: 0, power: 1 }); const m = await shot;
-  const b2 = new Player(server, 'P2'), sync = b2.next('sync');
+  const b2 = new Player(server, 'P2'), sync = b2.next('state');
   await b2.open(b.token);
   assert.deepEqual((await sync).game, m.game);
 });
 test('eyni yerə ikinci tab: köhnə bağlantı 4001 ilə bağlanır', async t => {
   const server = await boot(t), { all: [a] } = await room(server, 2);
-  const a2 = new Player(server, 'P1'), sync = a2.next('sync');
+  const a2 = new Player(server, 'P1'), sync = a2.next('state');
   await a2.open(a.token); await sync; await sleep(50);
   assert.equal(a.closed, 4001);
 });
@@ -220,7 +280,9 @@ test('gözləmə: otaq sahibi kod paylaşarkən kəsilsə, otaq qalır; təsadü
   a.drop(); await sleep(50);
   const a2 = new Player(server, 'A'), again = a2.next('lobby');
   await a2.open(a.token); assert.equal((await again).code, code);
-  const start = a2.next('start'); b.send({ t: 'join', code }); await start;
+  const ready = a2.next('lobby', m => m.players[1]?.ready);
+  const seat = b.next('seat'); b.send({ t: 'join', code }); await seat; b.send({ t: 'ready', on: true }); await ready;
+  const start = a2.next('start'); a2.send({ t: 'start' }); await start;
   const c = new Player(server, 'C'); await c.open(); c.send({ t: 'random', size: 2 }); await c.next('lobby');
   c.drop(); await sleep(50);
   assert.equal(server.stats().queues, 0);
@@ -229,7 +291,9 @@ test('ləqəb təmizlənir, hazır çat ötürülür, ping cavab verir', async t
   const server = await boot(t), a = new Player(server, '  <b>Əli\u202e\n və uzun ad çox uzun  '), b = new Player(server, '');
   await a.open(); await b.open();
   const lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const { code } = await lobby;
-  const start = b.next('start'); b.send({ t: 'join', code });
+  const ready = a.next('lobby', m => m.players[1]?.ready);
+  const seat = b.next('seat'); b.send({ t: 'join', code }); await seat; b.send({ t: 'ready', on: true }); await ready;
+  const start = b.next('start'); a.send({ t: 'start' });
   const names = (await start).names.map(n => n.name);
   assert.ok(names[0].length <= 14 && !/[<>\n\u202e]/.test(names[0]) && names[0].includes('Əli')); assert.equal(names[1], 'Oyunçu');
   const chat = b.next('chat'); a.send({ t: 'chat', i: 3 });

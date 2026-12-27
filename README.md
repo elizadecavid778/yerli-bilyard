@@ -36,6 +36,11 @@ Render ünvanının özü də oyunu açır, 7-ci addımsız da onu dostlara gön
 yaddaşdadır. Eyni səbəbdən yalnız bir nüsxə (instance) işlət.
 
 ## Onlayn necə işləyir
+- **Otaq:** sahib otaq yaradır, «Dəvət et» ilə link göndərir (telefonda paylaşma menyusu açılır). Qonaqlar «Hazıram» basır,
+  sahib «Oyunu başlat» basır. Təsadüfi rəqibdə oyun hamı tapılan kimi özü başlayır.
+- **Mesajlar:** `join`, `ready`, `start`, `aim`, `shot`, `state`, `leave`, `rejoin`, `rematch`. Server naməlum, 1 KB-dan uzun,
+  çox tez-tez və növbəsiz gələn mesajları nəzərə almır.
+- **Server yenidən başlasa:** oyun itir, ekranda bunun səbəbi və «Yeni otaq yarat» düyməsi çıxır.
 - **Nəticəni server hesablayır.** Brauzer yalnız bucağı, gücü və bacarığı göndərir; server növbəni yoxlayır, qiymətləri
   sərhədə salır və eyni `core.js` ilə hesablayır.
 - **Qayıtmaq:** əlaqə kəsilsə və ya səhifə yenilənsə, yer 60 saniyə saxlanılır.
@@ -43,19 +48,20 @@ yaddaşdadır. Eyni səbəbdən yalnız bir nüsxə (instance) işlət.
 - **Rəqib çıxsa:** 2 nəfərlikdə qalan oyunçu udur, 2×2-də çıxanın yerinə kompüter keçir.
 
 ## Bacarıqlar (Arkada)
-Hərəsi oyunçu başına bir dəfə.
+Hərəsi oyunçu başına bir dəfə. Bir zərbəyə yalnız bir bacarıq seçilir və vurana qədər ləğv etmək olar. Zərbədən sonra xəta olsa da,
+olmasa da xərclənir. Kim hansını işlətdisə, hamıya bildiriş çıxır.
 
 | Bacarıq | Nə edir |
 |---|---|
-| 🔭 Uzun nişan | Yolu bir sıçrayışla göstərir. Basan kimi xərclənir. |
+| 🔭 Uzun nişan | Yolu bir sıçrayışla göstərir. Zərbədə xərclənir. |
 | 💥 Güclü zərbə | 25% artıq güc. |
 | 🌀 Əyri zərbə | Ağ top yolda əyilir. |
-| 👻 Xəyal top | Ağ top rəqibin ilk topunun içindən keçir (qruplar seçiləndən sonra). |
-| 🍀 İkinci şans | Xəta olsa, masa geri qayıdır və yenidən vurursan. Xəta olmasa, xərclənmir. |
+| 👻 Xəyal top | Ağ top rəqibin ilk topunun içindən keçir (qruplar seçiləndən sonra). 8-dən heç vaxt keçmir. |
+| 🍀 İkinci şans | Xəta olsa, masa geri qayıdır və yenidən vurursan. 8-i salıb uduzmağı geri qaytarmır. |
 
-## Effektlər görünmürsə
+## Animasiyalar
 Cihazda (məsələn, Windows-da) animasiyalar söndürülübsə, oyun konfetti, təbaşir, qığılcım və titrəməni gizlədir.
-Açmaq üçün: **Profil → Effektlər → Həmişə göstər**.
+Açmaq üçün: **Profil → Animasiyalar → Açıq**.
 
 ## Telefona yükləmək
 - **Android (Chrome):** Menyu → «Telefona yüklə».

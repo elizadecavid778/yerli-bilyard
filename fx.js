@@ -204,6 +204,7 @@ const FX = (() => {
   }
 
   /* ---------- Hissəciklər, düşən toplar, titrəmə ---------- */
+  const DROP = 0.25; // top cibə bu qədər saniyəyə düşür
   let bits = [], drops = [], shake = 0;
   function add(bit) { if (bits.length < 260) bits.push(bit); }
   function chalk(x, y, angle, power) {
@@ -220,15 +221,38 @@ const FX = (() => {
       add({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.28, age: 0, size: 1.6, color: '#ffe6a3', kind: 'spark' });
     }
   }
+  // Konfetti bütün ekranın önündə, ayrıca kətanda uçur; toxunuşlara mane olmur
+  let paper = null;
   function confetti() {
     if (calm()) return;
-    const colors = ['#e8b96a', '#d0342c', '#1f57c3', '#1e8a4c', '#f4f1e6', '#ee7a21'];
+    stopConfetti();
+    const el = document.createElement('canvas'), c = el.getContext('2d'), w = el.width = innerWidth, h = el.height = innerHeight;
+    el.id = 'confetti';
+    document.body.appendChild(el);
+    const colors = ['#e8b96a', '#d0342c', '#1f57c3', '#1e8a4c', '#f4f1e6', '#ee7a21'], list = [];
     for (let i = 0; i < 140; i++) {
-      const a = Math.random() * 6.283, v = 120 + Math.random() * 420;
-      add({ x: W / 2, y: H / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 2.6 + Math.random(), age: 0, size: 5 + Math.random() * 5,
-        color: colors[i % 6], kind: 'paper', spin: Math.random() * 6, turn: 4 + Math.random() * 8 });
+      const left = i % 2, up = 0.7 + Math.random() * 0.8;
+      list.push({ x: left ? 0 : w, y: h * 0.75, vx: (left ? 1 : -1) * w * Math.random() * 0.9, vy: -h * up, size: 6 + Math.random() * 6,
+        color: colors[i % 6], spin: Math.random() * 6, turn: 4 + Math.random() * 8 });
     }
+    const me = paper = { el, end: performance.now() + 3500, last: performance.now() };
+    (function fly(now) {
+      if (paper !== me) return;
+      if (now > me.end) return stopConfetti();
+      const dt = Math.min(0.05, Math.max(0, (now - me.last) / 1000)), left = me.end - now;
+      me.last = now;
+      c.clearRect(0, 0, w, h);
+      c.globalAlpha = Math.min(1, left / 700);
+      for (const p of list) {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.spin += p.turn * dt;
+        p.vx *= 1 - 0.9 * dt; p.vy += h * 1.1 * dt; p.vy = Math.min(p.vy, h * 0.35);
+        const s = p.size * Math.abs(Math.cos(p.spin)) + 1;
+        c.fillStyle = p.color; c.fillRect(p.x - s / 2, p.y - p.size / 2, s, p.size);
+      }
+      requestAnimationFrame(fly);
+    })(me.last);
   }
+  function stopConfetti() { if (paper) paper.el.remove(); paper = null; }
   function drop(n, x, y) {
     let best = POCKETS[0], d = 1e9;
     for (const p of POCKETS) { const e = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (e < d) { d = e; best = p; } }
@@ -237,17 +261,17 @@ const FX = (() => {
   function update(dt) {
     for (const b of bits) {
       b.age += dt; b.x += b.vx * dt; b.y += b.vy * dt;
-      const drag = 1 - Math.min(0.9, (b.kind === 'paper' ? 1.6 : 4) * dt);
+      const drag = 1 - Math.min(0.9, 4 * dt);
       b.vx *= drag; b.vy *= drag;
     }
     bits = bits.filter(b => b.age < b.life);
     for (const d of drops) d.age += dt;
-    drops = drops.filter(d => d.age < 0.3);
+    drops = drops.filter(d => d.age < DROP);
     shake = Math.max(0, shake - Math.min(dt, 0.04) * 22);
   }
   function drawDrops(ctx) {
     for (const d of drops) {
-      const t = d.age / 0.3, e = 1 - (1 - t) * (1 - t);
+      const t = d.age / DROP, e = 1 - (1 - t) * (1 - t);
       drawBall(ctx, d.n, d.x + (d.tx - d.x) * e, d.y + (d.ty - d.y) * e, 1 - 0.55 * t, 1 - t * t);
     }
   }
@@ -256,10 +280,7 @@ const FX = (() => {
       const left = 1 - b.age / b.life;
       ctx.globalAlpha = b.kind === 'puff' ? left * 0.4 : Math.min(1, left * 2);
       ctx.fillStyle = b.color;
-      if (b.kind === 'paper') {
-        const a = b.spin + b.age * b.turn, w = b.size * Math.abs(Math.cos(a)) + 1;
-        ctx.fillRect(b.x - w / 2, b.y - b.size / 2, w, b.size);
-      } else circle(ctx, b.x, b.y, b.kind === 'puff' ? b.size * (1.6 - left * 0.6) : b.size * left + 0.4, b.color);
+      circle(ctx, b.x, b.y, b.kind === 'puff' ? b.size * (1.6 - left * 0.6) : b.size * left + 0.4, b.color);
     }
     ctx.globalAlpha = 1;
   }
@@ -269,6 +290,6 @@ const FX = (() => {
     table: () => table,
     bump(v) { if (!calm()) shake = Math.max(shake, Math.min(5, v)); },
     offset: () => shake ? [(Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake] : [0, 0],
-    clear() { bits = []; drops = []; shake = 0; }
+    clear() { bits = []; drops = []; shake = 0; stopConfetti(); }
   };
 })();
