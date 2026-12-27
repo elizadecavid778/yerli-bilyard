@@ -33,13 +33,15 @@ const Profile = (() => {
     { id: 'level5', icon: '⭐', name: 'Təcrübəli', text: '5-ci səviyyəyə çat' }
   ];
   const fresh = () => ({
-    xp: 0, name: '', cue: 'klassik', felt: 'yasil', volume: 70, muted: false, effects: 'auto', told: false, tutorial: false, ach: {},
+    xp: 0, name: '', cue: 'klassik', felt: 'yasil', volume: 70, muted: false, effects: 'on', look: 2, tutorial: false, ach: {},
     stats: { games: 0, wins: 0, onlineGames: 0, onlineWins: 0, shots: 0, scored: 0, potted: 0, fouls: 0, streak: 0, bestStreak: 0, bestRun: 0 }
   });
   let data = fresh();
   try {
     const old = JSON.parse(localStorage.getItem(KEY));
     if (old && typeof old === 'object') data = { ...data, ...old, ach: { ...old.ach }, stats: { ...data.stats, ...old.stats } };
+    // Əvvəlki versiyalarda standart «Cihazın ayarı ilə» idi, indi animasiyalar açıqdır; sonrakı seçimə toxunulmur
+    if (old && !old.look && data.effects === 'auto') data.effects = 'on';
   } catch { /* yaddaş bağlıdırsa, profil yalnız bu açılış üçün işləyir */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* yer yoxdur və ya bağlıdır */ } };
 

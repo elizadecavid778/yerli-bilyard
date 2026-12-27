@@ -60,8 +60,8 @@ olmasa da xərclənir. Kim hansını işlətdisə, hamıya bildiriş çıxır.
 | 🍀 İkinci şans | Xəta olsa, masa geri qayıdır və yenidən vurursan. 8-i salıb uduzmağı geri qaytarmır. |
 
 ## Animasiyalar
-Cihazda (məsələn, Windows-da) animasiyalar söndürülübsə, oyun konfetti, təbaşir, qığılcım və titrəməni gizlədir.
-Açmaq üçün: **Profil → Animasiyalar → Açıq**.
+Animasiyalar standart olaraq açıqdır, cihazda söndürülmüş olsa belə. Dəyişmək üçün: **Profil → Animasiyalar**:
+«Açıq», «Bağlı» və ya «Cihazın ayarı ilə». Oyun Arkada rejimində açılır, Klassiki **Oyun** siyahısından seçmək olar.
 
 ## Telefona yükləmək
 - **Android (Chrome):** Menyu → «Telefona yüklə».

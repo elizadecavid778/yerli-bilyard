@@ -944,10 +944,6 @@ $('install').onclick = () => {
 /* ---------- Başlanğıc ---------- */
 applyVolume();
 FX.setEffects(Profile.data.effects);
-if (FX.calm() && Profile.data.effects === 'auto' && !Profile.data.told) {
-  Profile.data.told = true; Profile.save();
-  toast('Cihazında animasiyalar söndürülüb, ona görə effektlər gizlidir. Açmaq üçün: Profil → Animasiyalar.');
-}
 fold(true);
 resize();
 newGame();

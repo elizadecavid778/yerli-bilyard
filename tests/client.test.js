@@ -43,6 +43,13 @@ test('xəta edən oyunçu «Təmiz oyun» almır', () => {
   p.finish({ won: true, online: false, size: 2, arcade: false, level: 0 });
   assert.ok(!p.data.ach.clean);
 });
+test('animasiyalar standart açıqdır, oyunçunun seçimi saxlanır', () => {
+  const from = d => loadProfile({ 'yerli-bilyard-profil': JSON.stringify(d) }).data.effects;
+  assert.equal(loadProfile().data.effects, 'on');
+  assert.equal(from({ xp: 5, effects: 'auto', told: true }), 'on'); // köhnə standart
+  assert.equal(from({ effects: 'off' }), 'off');
+  assert.equal(from({ effects: 'auto', look: 2 }), 'auto'); // özü seçib
+});
 test('korlanmış yaddaş oyunu dayandırmır', () => {
   assert.equal(loadProfile({ 'yerli-bilyard-profil': '{pozuq' }).data.xp, 0);
 });
