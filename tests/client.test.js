@@ -55,9 +55,13 @@ test('korlanmış yaddaş oyunu dayandırmır', () => {
 });
 test('oflayn siyahısındakı və səhifədəki bütün fayllar mövcuddur', () => {
   const list = eval(read('sw.js').match(/const FILES = (\[.*?\]);/s)[1]).filter(f => f !== './');
-  const used = [...read('index.html').matchAll(/(?:src|href)="([\w.-]+)"/g)].map(m => m[1]);
+  const used = [...read('index.html').matchAll(/(?:src|href)="([\w.-]+)(?:\?v=\d+)?"/g)].map(m => m[1]);
   for (const f of [...list, ...used]) assert.ok(fs.existsSync(path.join(root, f)), f);
   for (const f of used) assert.ok(list.includes(f), 'oflayn siyahısında yoxdur: ' + f);
+});
+test('səhifədəki fayl versiyaları oflayn nüsxənin nömrəsi ilə eynidir', () => {
+  const v = read('sw.js').match(/'bilyard-(\d+)'/)[1], html = read('index.html');
+  for (const f of ['style.css', 'config.js', 'core.js', 'profile.js', 'fx.js', 'app.js']) assert.ok(html.includes(`"${f}?v=${v}"`), f);
 });
 test('effekt dinləyicisi fizikanın nəticəsini dəyişmir', () => {
   const a = core.createGame({ size: 2 }), b = core.clone(a);

@@ -78,7 +78,7 @@ Düymə yalnız quraşdırmaq mümkün olanda görünür.
 | `fx.js` | Səs, fırlanan toplar, effektlər |
 | `profile.js` | XP, nailiyyətlər, statistika, rənglər |
 | `config.js` | Server ünvanı |
-| `sw.js` | İnternetsiz iş. **Yeni versiyada `CACHE` nömrəsini artır.** |
+| `sw.js` | İnternetsiz iş. **Yeni versiyada `CACHE` nömrəsini və `index.html`-dəki `?v=` nömrələrini eyni ədədə artır.** |
 
 ## Testlər
 `npm test`: fizika və qaydalar, bacarıqlar, profil, 2 və 4 simulyasiya olunmuş oyunçu ilə server.
