@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yerli Bilyard</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#0e0a08">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font: 15px/1.4 system-ui, "Segoe UI", sans-serif; background: radial-gradient(circle at 50% 0, #2a1d14, #0e0a08 70%); color: #f3e9d8; min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+  h1 { font-family: Georgia, serif; letter-spacing: 3px; color: #e8b96a; font-size: clamp(20px, 4vw, 30px); }
+  .wrap { width: min(1080px, 100%, calc((100vh - 310px) * 1.85)); min-width: min(320px, 100%); }
+  .players { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: stretch; margin-bottom: 8px; }
+  .player { border: 2px solid #4a3626; border-radius: 10px; padding: 6px 12px; background: #1b130d; }
+  .player.active { border-color: #e8b96a; box-shadow: 0 0 14px #e8b96a55; }
+  .player.right { text-align: right; }
+  .player b { display: block; }
+  .balls { height: 20px; display: flex; gap: 3px; align-items: center; font-size: 12px; color: #b9a68a; }
+  .right .balls { justify-content: flex-end; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; font: 700 9px/16px system-ui; text-align: center; color: #111; }
+  .mid { align-self: center; color: #b9a68a; font-weight: 700; }
+  canvas { width: 100%; display: block; touch-action: none; cursor: crosshair; border-radius: 22px; box-shadow: 0 18px 50px #000a; }
+  #msg { text-align: center; min-height: 22px; margin: 8px 0; color: #ffd98f; }
+  .bar { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-items: center; }
+  label { display: flex; align-items: center; gap: 6px; }
+  input[type=range] { width: 130px; accent-color: #e8b96a; }
+  [hidden] { display: none !important; }
+  #code { text-transform: uppercase; letter-spacing: 2px; }
+  button, select, #code { font: inherit; color: #f3e9d8; background: #3a2a1d; border: 1px solid #6b4f35; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  button:hover { background: #4d3826; }
+  button:disabled { opacity: .45; cursor: default; }
+  @media (orientation: portrait) and (max-width: 700px) {
+    body { padding: 8px; gap: 6px; }
+    .wrap { width: 100%; }
+    canvas { width: min(100%, calc((100vh - 330px) * 0.55)); min-width: 240px; margin: 0 auto; border-radius: 14px; }
+    button, select, #code { padding: 8px 10px; }
+    .help { display: none; }
+  }
+  .help { color: #9c8a70; font-size: 13px; text-align: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>YERLİ BİLYARD</h1>
+<div class="bar">
+  <label>Rejim
+    <select id="mode">
+      <option value="ai">Kompüterə qarşı</option>
+      <option value="two">İki oyunçu</option>
+      <option value="online">Onlayn</option>
+    </select>
+  </label>
+  <label id="seatsBox" hidden>Oyunçu sayı
+    <select id="seats">
+      <option value="2">2 nəfər</option>
+      <option value="4">4 nəfər (2×2)</option>
+    </select>
+  </label>
+  <label id="levelBox">Səviyyə
+    <select id="level">
+      <option value="0.045">Asan</option>
+      <option value="0.018" selected>Orta</option>
+      <option value="0.004">Çətin</option>
+    </select>
+  </label>
+  <button id="new">Yeni oyun</button>
+  <button id="install" hidden>Telefona yüklə</button>
+  <button id="sound">Səs: açıq</button>
+</div>
+<div class="bar" id="online" hidden>
+  <button id="random">Təsadüfi rəqib</button>
+  <button id="create">Otaq yarat</button>
+  <label>Kod <input id="code" maxlength="5" size="7" autocomplete="off"></label>
+  <button id="join">Qoşul</button>
+  <button id="quit" disabled>Çıx</button>
+  <button id="copy" hidden>Dəvət linkini kopyala</button>
+</div>
+
+<div class="wrap">
+  <div class="players">
+    <div class="player" id="p0"><b></b><div class="balls"></div></div>
+    <div class="mid" id="score">0 : 0</div>
+    <div class="player right" id="p1"><b></b><div class="balls"></div></div>
+  </div>
+  <canvas id="c"></canvas>
+  <div id="msg"></div>
+  <div class="bar">
+    <label>Güc <input type="range" id="power" min="5" max="100" value="55"></label>
+    <label>Fırlanma <input type="range" id="spin" min="-100" max="100" value="0"><span id="spinName">düz</span></label>
+    <button id="shoot">Vur</button>
+  </div>
+  <div class="help">Siçanla nişan al, basıb geri çək və burax. Telefonda: barmaqla nişan al, sonra «Vur». Klaviatura: ← → dəqiq nişan, ↑ ↓ güc, boşluq — vur.</div>
+</div>
+
+<script>
+'use strict';
+const W = 1000, H = 500, R = 12.5, B = 46, MAX_SPEED = 1900;
+const COLORS = ['#f4f1e6','#f2c11d','#1f57c3','#d0342c','#6a3fa0','#ee7a21','#1e8a4c','#8c2332','#161616'];
+const POCKETS = [[2,2],[W/2,-5],[W-2,2],[2,H-2],[W/2,H+5],[W-2,H-2]];
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+
+let balls, turn, groups, state, ballInHand, shot, aim = 0, drag = null, over, breakShot, aiTimer = null;
+let member = [0, -1], shotNo = 0;
+let wins = [0, 0], soundOn = true, audio = null;
+
+const vsAI = () => $('mode').value === 'ai';
+const isAI = () => vsAI() && turn === 1;
+const online = () => $('mode').value === 'online';
+// turn: komanda (0 və ya 1). Oturacaqlar: 0 və 2 birinci komanda, 1 və 3 ikinci.
+const seats = () => vsAI() ? 2 : Number($('seats').value);
+const shooter = () => turn + 2 * Math.max(0, member[turn]);
+const seatName = s => !online() ? 'Oyunçu ' + (s + 1) : s === net.you ? 'Sən' : s % 2 === net.you % 2 ? 'Tərəfdaşın' : 'Rəqib ' + (s + 1);
+const nameOf = t => {
+  if (vsAI()) return t ? 'Kompüter' : 'Sən';
+  if (seats() === 2) return online() ? (t === net.you ? 'Sən' : 'Rəqib') : 'Oyunçu ' + (t + 1);
+  if (online()) return t === net.you % 2 ? 'Sizin komanda' : 'Rəqib komanda';
+  return (t + 1) + '-ci komanda';
+};
+const turnName = () => seats() === 4 ? `${seatName(shooter())} (${nameOf(turn)})` : nameOf(turn);
+const myTurn = () => !online() || (net.matched && shooter() === net.you);
+function passTurn(t) {
+  turn = t;
+  member[t] = (member[t] + 1) % (seats() / 2);
+}
+const net = { es: null, id: null, you: 0, matched: false, chain: Promise.resolve(), inbox: [], round: 0, lastAim: '' };
+const colorOf = n => COLORS[n > 8 ? n - 8 : n];
+const groupOf = n => n === 0 || n === 8 ? null : (n < 8 ? 'solid' : 'stripe');
+const groupName = g => g === 'solid' ? 'bütöv toplar' : 'zolaqlı toplar';
+const live = () => balls.filter(b => !b.out);
+const cue = () => balls[0];
+const say = t => { $('msg').textContent = t; };
+
+function beep(freq, vol, dur) {
+  if (!soundOn || !audio || vol < 0.01) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(Math.min(vol, 0.3), t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + dur);
+}
+function unlockAudio() {
+  try { audio = audio || new AudioContext(); audio.resume(); } catch (e) { audio = null; }
+}
+
+function newGame() {
+  clearTimeout(aiTimer);
+  balls = [{ n: 0, x: W * 0.25, y: H / 2, vx: 0, vy: 0, out: false }];
+  // Üçbucaq: ortada 8, arxa künclərdə fərqli qruplar
+  const solids = shuffle([1,2,3,4,5,6,7]), stripes = shuffle([9,10,11,12,13,14,15]);
+  const cornerA = solids.pop(), cornerB = stripes.pop();
+  const rest = shuffle([...solids, ...stripes]);
+  let i = 0;
+  for (let col = 0; col < 5; col++) {
+    for (let row = 0; row <= col; row++, i++) {
+      const n = i === 4 ? 8 : i === 10 ? cornerA : i === 14 ? cornerB : rest.pop();
+      balls.push({ n, x: W * 0.7 + col * R * 1.74, y: H / 2 + (row - col / 2) * R * 2.02, vx: 0, vy: 0, out: false });
+    }
+  }
+  turn = 0; member = [0, -1]; shotNo = 0; groups = [null, null]; state = 'aim'; ballInHand = false; over = false;
+  breakShot = true; drag = null; aim = 0;
+  say(nameOf(0) + ': ilk zərbə. Uğurlar!');
+  hud();
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.random() * (i + 1) | 0;
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function hud() {
+  for (let p = 0; p < 2; p++) {
+    const el = $('p' + p), box = el.querySelector('.balls'), g = groups[p];
+    el.classList.toggle('active', turn === p && !over);
+    el.querySelector('b').textContent = nameOf(p) + (seats() === 4 && turn === p && !over ? ' · vurur: ' + seatName(shooter()) : '');
+    box.textContent = '';
+    if (!g) { box.textContent = 'qrup hələ seçilməyib'; continue; }
+    let left = balls.filter(b => !b.out && groupOf(b.n) === g);
+    if (!left.length) left = balls.filter(b => b.n === 8 && !b.out);
+    for (const b of left) {
+      const d = document.createElement('span');
+      d.className = 'dot';
+      d.textContent = b.n;
+      d.style.background = b.n > 8 ? `linear-gradient(#eee 22%, ${colorOf(b.n)} 22% 78%, #eee 78%)` : colorOf(b.n);
+      if (b.n === 8) d.style.color = '#fff';
+      box.appendChild(d);
+    }
+  }
+  $('score').textContent = wins[0] + ' : ' + wins[1];
+  $('shoot').disabled = !canAct();
+}
+
+function shoot(angle, power, spin = isAI() ? 0 : $('spin').value / 100, remote = false) {
+  if (state !== 'aim' || over) return;
+  if (online() && !remote) send({ t: 'shot', angle, power, spin, x: cue().x, y: cue().y });
+  const c = cue(), v = MAX_SPEED * Math.max(0.05, power);
+  c.vx = Math.cos(angle) * v; c.vy = Math.sin(angle) * v;
+  shot = { first: null, potted: [], spin, dx: c.vx, dy: c.vy, mine: !remote };
+  state = 'roll'; ballInHand = false; drag = null; shotNo++;
+  beep(220, 0.1 + power * 0.2, 0.08);
+  say('');
+  hud();
+}
+
+function step(dt) {
+  const list = live();
+  for (const b of list) {
+    const s = Math.hypot(b.vx, b.vy);
+    if (!s) continue;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    const ns = s - (110 + s * 0.55) * dt;
+    const k = ns > 6 ? ns / s : 0;
+    b.vx *= k; b.vy *= k;
+  }
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= R * 2 || !d) continue;
+      const nx = dx / d, ny = dy / d, push = (R * 2 - d) / 2;
+      a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rel <= 0) continue;
+      const imp = rel * 0.975;
+      a.vx -= imp * nx; a.vy -= imp * ny; b.vx += imp * nx; b.vy += imp * ny;
+      beep(900 + Math.random() * 200, rel / 2500, 0.05);
+      if (shot && (a.n === 0 || b.n === 0) && shot.first === null) {
+        shot.first = a.n === 0 ? b.n : a.n;
+        const c = cue();
+        c.vx += shot.dx * shot.spin * 0.32; c.vy += shot.dy * shot.spin * 0.32;
+      }
+    }
+  }
+  for (const b of list) {
+    const corner = (b.x < 32 || b.x > W - 32) && (b.y < 32 || b.y > H - 32);
+    const middle = Math.abs(b.x - W / 2) < 23;
+    const pocketed = POCKETS.some((p, i) => Math.hypot(b.x - p[0], b.y - p[1]) < (i === 1 || i === 4 ? 21 : 27))
+      || b.x < 0 || b.x > W || b.y < 0 || b.y > H;
+    if (pocketed) {
+      b.out = true; b.vx = b.vy = 0;
+      if (shot) shot.potted.push(b.n);
+      beep(110, 0.3, 0.18);
+      continue;
+    }
+    if (!corner) {
+      if (b.x < R && b.vx < 0) { beep(160, -b.vx / 6000, 0.07); b.x = R; b.vx *= -0.8; }
+      if (b.x > W - R && b.vx > 0) { beep(160, b.vx / 6000, 0.07); b.x = W - R; b.vx *= -0.8; }
+      if (!middle) {
+        if (b.y < R && b.vy < 0) { beep(160, -b.vy / 6000, 0.07); b.y = R; b.vy *= -0.8; }
+        if (b.y > H - R && b.vy > 0) { beep(160, b.vy / 6000, 0.07); b.y = H - R; b.vy *= -0.8; }
+      }
+    }
+  }
+}
+
+function freeSpot(x, y, ignore) {
+  return x >= R && x <= W - R && y >= R && y <= H - R
+    && live().every(b => b === ignore || Math.hypot(b.x - x, b.y - y) > R * 2 + 0.5)
+    && POCKETS.every(p => Math.hypot(x - p[0], y - p[1]) > 34);
+}
+function respot(b, x) {
+  b.out = false; b.vx = b.vy = 0;
+  let tx = x, k = 0;
+  while (!freeSpot(tx, H / 2, b) && k < 400) { k++; tx = x + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4; }
+  b.x = tx; b.y = H / 2;
+}
+
+function endShot() {
+  const me = turn, other = 1 - turn, mine = groups[me];
+  const potted = shot.potted, scratch = potted.includes(0);
+  // Zərbədən əvvəl öz qrupunda top qalmışdımı?
+  const hadLeft = mine && balls.some(b => groupOf(b.n) === mine && (!b.out || potted.includes(b.n)));
+  const wasBreak = breakShot;
+  breakShot = false;
+
+  let foul = '';
+  if (scratch) foul = 'Ağ top cibə düşdü';
+  else if (shot.first === null) foul = 'Heç bir topa dəymədi';
+  else if (mine && hadLeft && groupOf(shot.first) !== mine) foul = 'Əvvəlcə öz topuna vurmalı idin';
+  else if (mine && !hadLeft && shot.first !== 8) foul = 'Əvvəlcə 8-ə vurmalı idin';
+  else if (!mine && !wasBreak && shot.first === 8) foul = 'Qrup seçilməmiş 8-ə vurmaq olmaz';
+
+  if (potted.includes(8)) {
+    if (wasBreak) {
+      respot(balls.find(b => b.n === 8), W * 0.7);
+    } else {
+      const won = mine && !hadLeft && !foul;
+      const winner = won ? me : other;
+      wins[winner]++; over = true; state = 'over';
+      say(`${nameOf(winner)} qalib gəldi! ${won ? '8 təmiz salındı.' : '8 vaxtından əvvəl və ya xəta ilə salındı.'} «Yeni oyun» düyməsini bas.`);
+      hud();
+      return;
+    }
+  }
+
+  let assigned = '';
+  if (!mine && !foul && !wasBreak) {
+    const first = potted.find(n => groupOf(n));
+    if (first) {
+      groups[me] = groupOf(first);
+      groups[other] = groups[me] === 'solid' ? 'stripe' : 'solid';
+      assigned = `${nameOf(me)}: ${groupName(groups[me])}. `;
+    }
+  }
+  const scored = potted.some(n => groupOf(n) && (!groups[me] || groupOf(n) === groups[me]));
+  state = 'aim';
+  if (scratch) respot(cue(), W * 0.25);
+  if (foul) {
+    passTurn(other); ballInHand = true;
+    say(`Xəta: ${foul}. ${turnName()} ağ topu istədiyi yerə qoya bilər.`);
+  } else if (scored) {
+    say(assigned + `${nameOf(me)} davam edir.`);
+  } else {
+    passTurn(other);
+    say(`Növbə: ${turnName()}.`);
+  }
+  aim = 0;
+  hud();
+  if (isAI()) aiTimer = setTimeout(aiMove, 900);
+}
+
+/* ---------- Kompüter rəqib ---------- */
+function clear(x1, y1, x2, y2, skip) {
+  const dx = x2 - x1, dy = y2 - y1, len = dx * dx + dy * dy || 1;
+  return live().every(b => {
+    if (skip.includes(b)) return true;
+    const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / len));
+    return Math.hypot(b.x - x1 - dx * t, b.y - y1 - dy * t) > R * 2 - 1;
+  });
+}
+function targets() {
+  const g = groups[turn];
+  let t = live().filter(b => b.n && (g ? groupOf(b.n) === g : b.n !== 8));
+  return t.length ? t : live().filter(b => b.n === 8);
+}
+function bestShot(from) {
+  const c = cue();
+  let best = null;
+  for (const b of targets()) {
+    for (const [i, p] of POCKETS.entries()) {
+      const px = i === 1 || i === 4 ? p[0] : p[0] < W / 2 ? 10 : W - 10;
+      const py = p[1] < H / 2 ? (i === 1 ? 2 : 10) : (i === 4 ? H - 2 : H - 10);
+      const d2 = Math.hypot(px - b.x, py - b.y);
+      const ux = (px - b.x) / d2, uy = (py - b.y) / d2;
+      const gx = b.x - ux * R * 2, gy = b.y - uy * R * 2;
+      if (gx < R || gx > W - R || gy < R || gy > H - R) continue;
+      const d1 = Math.hypot(gx - from.x, gy - from.y) || 1;
+      const cut = ((gx - from.x) * ux + (gy - from.y) * uy) / d1;
+      if (cut < 0.3) continue;
+      if (!clear(from.x, from.y, gx, gy, [c, b]) || !clear(b.x, b.y, px, py, [c, b])) continue;
+      const score = cut * cut * 1000 - d1 * 0.35 - d2 * 0.55;
+      if (!best || score > best.score) {
+        best = { score, angle: Math.atan2(gy - from.y, gx - from.x), power: Math.min(0.9, 0.2 + (d1 + d2 / cut) / 2600) };
+      }
+    }
+  }
+  return best;
+}
+function aiMove() {
+  if (!isAI() || state !== 'aim' || over) return;
+  const c = cue();
+  if (ballInHand) {
+    let found = null;
+    for (let i = 0; i < 250; i++) {
+      const x = R + Math.random() * (W - 2 * R), y = R + Math.random() * (H - 2 * R);
+      if (!freeSpot(x, y, c)) continue;
+      const s = bestShot({ x, y });
+      if (s && (!found || s.score > found.s.score)) found = { x, y, s };
+    }
+    if (found) { c.x = found.x; c.y = found.y; }
+  }
+  let s = bestShot(c);
+  if (breakShot) s = { angle: Math.atan2(H / 2 - c.y, W * 0.7 - c.x), power: 1 };
+  if (!s) {
+    const t = targets().sort((a, b) =>
+      (clear(c.x, c.y, b.x, b.y, [c, b]) - clear(c.x, c.y, a.x, a.y, [c, a]))
+      || Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+    s = { angle: Math.atan2(t.y - c.y, t.x - c.x), power: 0.45 };
+  }
+  aim = s.angle + (Math.random() - 0.5) * 2 * Number($('level').value);
+  say('Kompüter nişan alır…');
+  aiTimer = setTimeout(() => shoot(aim, s.power), 800);
+}
+
+/* ---------- Çəkiliş ---------- */
+let tall = false; // telefon dik tutulub: masa 90° çevrilir
+function resize() {
+  tall = matchMedia('(orientation: portrait) and (max-width: 700px)').matches;
+  const long = (W + B * 2) / (H + B * 2);
+  const w = cv.clientWidth, ratio = tall ? long : 1 / long, d = window.devicePixelRatio || 1;
+  cv.style.height = w * ratio + 'px';
+  cv.width = Math.round(w * d); cv.height = Math.round(w * ratio * d);
+}
+function circle(x, y, r, fill) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill; ctx.fill();
+}
+function drawTable() {
+  const wood = ctx.createLinearGradient(0, -B, 0, H + B);
+  wood.addColorStop(0, '#7a4a26'); wood.addColorStop(0.5, '#5a3318'); wood.addColorStop(1, '#3f230f');
+  ctx.fillStyle = wood; ctx.fillRect(-B, -B, W + B * 2, H + B * 2);
+  ctx.fillStyle = '#0d5c3f'; ctx.fillRect(-14, -14, W + 28, H + 28);
+  const felt = ctx.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, W * 0.65);
+  felt.addColorStop(0, '#178a5c'); felt.addColorStop(1, '#0f6b47');
+  ctx.fillStyle = felt; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W * 0.25, 0); ctx.lineTo(W * 0.25, H); ctx.stroke();
+  // Buta naxışlı nişanlar
+  ctx.fillStyle = '#e8c27c';
+  for (const x of [1,2,3,5,6,7]) for (const y of [-30, H + 30]) diamond(W * x / 8, y);
+  for (const y of [1,2,3]) for (const x of [-30, W + 30]) diamond(x, H * y / 4);
+  for (const [i, p] of POCKETS.entries()) {
+    const mid = i === 1 || i === 4;
+    circle(p[0], p[1] + (mid ? Math.sign(p[1]) * 5 : 0), mid ? 23 : 29, '#080605');
+  }
+}
+function diamond(x, y) {
+  ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 4, y); ctx.fill();
+}
+function drawBall(b) {
+  circle(b.x + 3, b.y + 4, R, '#0005');
+  circle(b.x, b.y, R, b.n > 8 ? '#f4f1e6' : colorOf(b.n));
+  if (b.n > 8) {
+    ctx.save(); ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = colorOf(b.n); ctx.fillRect(b.x - R, b.y - R * 0.6, R * 2, R * 1.2);
+    ctx.restore();
+  }
+  if (b.n) {
+    circle(b.x, b.y, R * 0.5, '#fff');
+    ctx.fillStyle = '#111'; ctx.font = '700 9px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b.n, b.x, b.y + 0.5);
+  }
+  const shine = ctx.createRadialGradient(b.x - 4, b.y - 5, 1, b.x, b.y, R);
+  shine.addColorStop(0, '#ffffffaa'); shine.addColorStop(0.35, '#ffffff00'); shine.addColorStop(1, '#0006');
+  circle(b.x, b.y, R, shine);
+}
+function line(x1, y1, x2, y2, style, width) {
+  ctx.strokeStyle = style; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function drawAim() {
+  const c = cue(), ux = Math.cos(aim), uy = Math.sin(aim);
+  let dist = Math.min(
+    ux > 0 ? (W - R - c.x) / ux : ux < 0 ? (R - c.x) / ux : Infinity,
+    uy > 0 ? (H - R - c.y) / uy : uy < 0 ? (R - c.y) / uy : Infinity);
+  let hit = null;
+  for (const b of live()) {
+    if (b === c) continue;
+    const along = (b.x - c.x) * ux + (b.y - c.y) * uy;
+    if (along <= 0) continue;
+    const side2 = (b.x - c.x) ** 2 + (b.y - c.y) ** 2 - along * along;
+    if (side2 >= 4 * R * R) continue;
+    const d = along - Math.sqrt(4 * R * R - side2);
+    if (d < dist) { dist = d; hit = b; }
+  }
+  const gx = c.x + ux * dist, gy = c.y + uy * dist;
+  ctx.setLineDash([7, 7]);
+  line(c.x + ux * R, c.y + uy * R, gx, gy, '#ffffffaa', 1.5);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#ffffffaa'; ctx.beginPath(); ctx.arc(gx, gy, R, 0, Math.PI * 2); ctx.stroke();
+  if (hit && !isAI() && myTurn()) {
+    const nx = (hit.x - gx) / (R * 2), ny = (hit.y - gy) / (R * 2);
+    line(hit.x, hit.y, hit.x + nx * 60, hit.y + ny * 60, '#ffe08acc', 2);
+  }
+  // Ağac istək (kiy)
+  const gap = R + 6 + $('power').value * 0.7;
+  const at = d => [c.x - ux * d, c.y - uy * d];
+  ctx.lineCap = 'round';
+  line(...at(gap), ...at(gap + 330), '#d9a860', 6);
+  line(...at(gap + 220), ...at(gap + 330), '#4a2410', 8);
+  line(...at(gap), ...at(gap + 9), '#8fd0ea', 6);
+  ctx.lineCap = 'butt';
+}
+function draw() {
+  const k = cv.width / ((tall ? H : W) + B * 2);
+  if (tall) ctx.setTransform(0, k, -k, 0, (H + B) * k, B * k);
+  else ctx.setTransform(k, 0, 0, k, B * k, B * k);
+  drawTable();
+  if (state === 'aim' && !over && (!online() || net.matched)) drawAim();
+  for (const b of live()) drawBall(b);
+  if (ballInHand && canAct()) {
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = '#ffd98f'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cue().x, cue().y, R + 8, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+
+/* ---------- İdarəetmə ---------- */
+function point(e) {
+  const r = cv.getBoundingClientRect(), k = ((tall ? H : W) + B * 2) / r.width;
+  const x = (e.clientX - r.left) * k - B, y = (e.clientY - r.top) * k - B;
+  return tall ? { x: y, y: H - x } : { x, y };
+}
+const aimAt = p => { aim = Math.atan2(p.y - cue().y, p.x - cue().x); };
+const canAct = () => state === 'aim' && !over && !isAI() && myTurn();
+
+cv.addEventListener('pointerdown', e => {
+  unlockAudio();
+  if (!canAct()) return;
+  cv.setPointerCapture(e.pointerId);
+  const p = point(e);
+  if (ballInHand && Math.hypot(p.x - cue().x, p.y - cue().y) < R * 2.5) { drag = { type: 'move' }; return; }
+  if (e.pointerType === 'mouse') { aimAt(p); drag = { type: 'pull', start: p, pulled: 0 }; }
+  else { aimAt(p); drag = { type: 'aim' }; }
+});
+cv.addEventListener('pointermove', e => {
+  if (!canAct()) return;
+  const p = point(e);
+  if (!drag) { if (e.pointerType === 'mouse') aimAt(p); return; }
+  if (drag.type === 'move') { if (freeSpot(p.x, p.y, cue())) { cue().x = p.x; cue().y = p.y; } }
+  else if (drag.type === 'aim') aimAt(p);
+  else {
+    drag.pulled = (drag.start.x - p.x) * Math.cos(aim) + (drag.start.y - p.y) * Math.sin(aim);
+    if (drag.pulled > 4) $('power').value = Math.min(100, Math.max(5, drag.pulled / 2.2));
+  }
+});
+cv.addEventListener('pointerup', () => {
+  const d = drag; drag = null;
+  if (d && d.type === 'pull' && d.pulled > 12 && canAct()) shoot(aim, $('power').value / 100);
+});
+cv.addEventListener('pointercancel', () => { drag = null; });
+
+addEventListener('keydown', e => {
+  if (!canAct() || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+  const fine = e.shiftKey ? 0.002 : 0.015;
+  if (e.key === 'ArrowLeft') aim -= fine;
+  else if (e.key === 'ArrowRight') aim += fine;
+  else if (e.key === 'ArrowUp') $('power').value = +$('power').value + 4;
+  else if (e.key === 'ArrowDown') $('power').value -= 4;
+  else if (e.key === ' ') { unlockAudio(); shoot(aim, $('power').value / 100); }
+  else return;
+  e.preventDefault();
+});
+$('shoot').onclick = () => { unlockAudio(); if (canAct()) shoot(aim, $('power').value / 100); };
+$('spin').oninput = () => {
+  const v = +$('spin').value;
+  $('spinName').textContent = v > 10 ? 'irəli' : v < -10 ? 'geri' : 'düz';
+};
+$('new').onclick = () => {
+  if (!online()) return newGame();
+  if (!net.matched || !over) return say('Onlayn oyunda yeni partiya yalnız bu partiya bitəndən sonra başlayır.');
+  if (net.you === 0) rematch();
+  else { send({ t: 'again' }); say('Yeni partiya istəndi…'); }
+};
+$('mode').onchange = () => {
+  disconnect();
+  wins = [0, 0]; newGame();
+  $('online').hidden = !online();
+  $('seatsBox').hidden = vsAI();
+  $('levelBox').hidden = !vsAI();
+  hud();
+  if (online()) lobby(location.protocol === 'file:'
+    ? 'Onlayn oyun üçün səhifəni server vasitəsilə aç (node server.js).'
+    : 'Təsadüfi rəqib tap, otaq yarat və ya kodla qoşul.');
+};
+
+$('seats').onchange = () => {
+  disconnect();
+  wins = [0, 0]; newGame();
+  if (online()) lobby('Təsadüfi oyunçu tap, otaq yarat və ya kodla qoşul.');
+};
+
+/* ---------- Onlayn ---------- */
+// Zərbə vuran tərəfin nəticəsi əsas sayılır: o, zərbədən sonra masanın vəziyyətini göndərir.
+function lobby(text) {
+  state = 'wait';
+  say(text);
+  hud();
+}
+function disconnect() {
+  if (net.es) net.es.close();
+  Object.assign(net, { es: null, id: null, matched: false, inbox: [] });
+  $('quit').disabled = true;
+  $('copy').hidden = true;
+}
+function connect(mode, code = '') {
+  if (location.protocol === 'file:') return lobby('Onlayn oyun üçün səhifəni server vasitəsilə aç (node server.js).');
+  unlockAudio();
+  disconnect();
+  wins = [0, 0]; newGame();
+  lobby('Serverə qoşulur…');
+  $('quit').disabled = false;
+  net.es = new EventSource(`events?mode=${mode}&size=${$('seats').value}&code=${encodeURIComponent(code)}`);
+  net.es.onmessage = e => receive(JSON.parse(e.data));
+  net.es.onerror = () => { disconnect(); lobby('Serverlə əlaqə kəsildi.'); };
+}
+function receive(msg) {
+  if (msg.t === 'hello') net.id = msg.id;
+  else if (msg.t === 'wait') {
+    $('seats').value = msg.size;
+    hud();
+    const count = `${msg.count}/${msg.size} oyunçu`;
+    if (msg.code) {
+      $('code').value = msg.code;
+      $('copy').hidden = false;
+      say(`Otaq kodu: ${msg.code}. Kodu dostlarına göndər (${count}).`);
+    } else say(`Rəqib axtarılır… ${count}. Otaq dolan kimi oyun başlayacaq.`);
+  }
+  else if (msg.t === 'error') { disconnect(); lobby(msg.text); }
+  else if (msg.t === 'left') { disconnect(); over = true; lobby('Oyunçulardan biri oyundan çıxdı.'); }
+  else if (msg.t === 'matched') {
+    net.matched = true; net.you = msg.you; net.round = 0;
+    $('seats').value = msg.size;
+    $('copy').hidden = true;
+    newGame();
+    if (net.you === 0) { sendState('start'); say('Otaq doldu. İlk zərbə sənindir!'); }
+    else say(`Otaq doldu. İlk zərbə: ${seatName(0)}.`);
+  }
+  else if (msg.t === 'peer' && msg.m) { net.inbox.push({ ...msg.m, from: msg.from }); pump(); }
+}
+// Mesajlar sıra ilə, yalnız toplar dayananda işlənir
+function pump() {
+  while (net.inbox.length && state !== 'roll') handlePeer(net.inbox.shift());
+}
+const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
+function handlePeer(m) {
+  // Gecikmiş (köhnə zərbəyə aid) vəziyyət nəzərə alınmır
+  if ((m.t === 'start' && m.from === 0) || (m.t === 'state' && m.n >= shotNo)) applyState(m);
+  else if (m.t === 'again') { if (net.you === 0 && over) rematch(); }
+  else if ((m.t === 'aim' || m.t === 'shot') && m.from === shooter() && state === 'aim' && !over) {
+    cue().x = num(m.x, R, W - R); cue().y = num(m.y, R, H - R);
+    aim = num(m.angle, -100, 100);
+    $('power').value = num(m.power, 0.05, 1) * 100;
+    if (m.t === 'shot') shoot(aim, num(m.power, 0.05, 1), num(m.spin, -1, 1), true);
+  }
+}
+function send(msg) {
+  if (!net.matched) return;
+  const url = 'send?id=' + encodeURIComponent(net.id), body = JSON.stringify(msg);
+  // Növbə ilə göndərilir ki, mesajların sırası qarışmasın
+  net.chain = net.chain.then(() => fetch(url, { method: 'POST', body })).catch(() => {});
+}
+function sendState(t) {
+  send({
+    t, n: shotNo, turn, member, groups, over, ballInHand, breakShot, wins,
+    balls: balls.map(b => [b.n, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, b.out ? 1 : 0])
+  });
+}
+function applyState(m) {
+  if (!Array.isArray(m.balls) || m.balls.length !== 16) return;
+  const before = shooter(), wasOver = over;
+  balls = m.balls.map(a => ({ n: num(a[0], 0, 15) | 0, x: num(a[1], 0, W), y: num(a[2], 0, H), vx: 0, vy: 0, out: !!a[3] }));
+  turn = m.turn ? 1 : 0;
+  member = [0, 1].map(i => num(m.member?.[i], -1, 1) | 0);
+  shotNo = num(m.n, 0, 1e6) | 0;
+  groups = [0, 1].map(i => ['solid', 'stripe'].includes(m.groups?.[i]) ? m.groups[i] : null);
+  over = !!m.over; ballInHand = !!m.ballInHand; breakShot = !!m.breakShot;
+  wins = [0, 1].map(i => num(m.wins?.[i], 0, 999) | 0);
+  state = over ? 'over' : 'aim';
+  if (m.t === 'start') sayStart();
+  else if (before !== shooter() || wasOver !== over) say(over ? 'Partiya bitdi.' : `Növbə: ${turnName()}.`);
+  hud();
+}
+const sayStart = () => say(`Yeni partiya. İlk zərbə: ${seatName(shooter())}.`);
+function rematch() {
+  net.round++;
+  newGame();
+  turn = net.round % 2;
+  member = turn ? [-1, 0] : [0, -1];
+  hud();
+  sendState('start');
+  sayStart();
+}
+setInterval(() => {
+  if (!online() || !canAct()) return;
+  const m = { t: 'aim', angle: Math.round(aim * 1000) / 1000, power: $('power').value / 100, x: cue().x, y: cue().y };
+  const key = JSON.stringify(m);
+  if (key !== net.lastAim) { net.lastAim = key; send(m); }
+}, 120);
+
+$('random').onclick = () => connect('random');
+$('create').onclick = () => connect('create');
+$('join').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 5) return say('5 simvollu otaq kodunu yaz.');
+  connect('join', code);
+};
+$('quit').onclick = () => { disconnect(); over = true; lobby('Oyundan çıxdın.'); };
+$('copy').onclick = () => {
+  const link = location.origin + location.pathname + '?otaq=' + $('code').value;
+  navigator.clipboard.writeText(link).then(() => say('Link kopyalandı: ' + link), () => say(link));
+};
+$('sound').onclick = () => { soundOn = !soundOn; $('sound').textContent = 'Səs: ' + (soundOn ? 'açıq' : 'bağlı'); };
+addEventListener('resize', resize);
+
+let last = performance.now(), acc = 0;
+function update(seconds) {
+  acc += seconds;
+  const dt = 1 / 600;
+  while (acc >= dt) {
+    acc -= dt;
+    if (state !== 'roll') continue;
+    step(dt);
+    if (live().every(b => !b.vx && !b.vy)) {
+      const mine = shot.mine;
+      endShot();
+      if (online() && mine) sendState('state');
+      pump();
+    }
+  }
+}
+function frame(now) {
+  update(Math.min(0.25, (now - last) / 1000));
+  last = now;
+  draw();
+  requestAnimationFrame(frame);
+}
+resize();
+newGame();
+requestAnimationFrame(frame);
+// Telefona quraşdırma
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let installPrompt = null;
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
+if (apple && !installed) $('install').hidden = false;
+$('install').onclick = async () => {
+  if (!installPrompt) return say('Safari-də «Paylaş» düyməsini, sonra «Ana ekrana əlavə et» seçimini bas.');
+  installPrompt.prompt();
+  installPrompt = null;
+  $('install').hidden = true;
+};
+const invite = new URLSearchParams(location.search).get('otaq');
+if (invite) {
+  $('mode').value = 'online'; $('mode').onchange();
+  $('code').value = invite.toUpperCase().slice(0, 5);
+  $('join').click();
+}
+</script>
+</body>
+</html>
