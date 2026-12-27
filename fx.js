@@ -6,7 +6,11 @@ const FX = (() => {
   const COLORS = ['#f4f1e6', '#f2c11d', '#1f57c3', '#d0342c', '#6a3fa0', '#ee7a21', '#1e8a4c', '#8c2332', '#161616'];
   const colorOf = n => COLORS[n > 8 ? n - 8 : n];
   const calmQuery = matchMedia('(prefers-reduced-motion: reduce)');
-  const calm = () => calmQuery.matches;
+  // 'auto' cihazın ayarına baxır; oyunçu onu Profildə dəyişə bilər
+  let effects = 'auto';
+  const calm = () => effects === 'auto' ? calmQuery.matches : effects === 'off';
+  function setEffects(mode) { effects = mode; document.body.classList.toggle('calm', calm()); }
+  calmQuery.addEventListener('change', () => setEffects(effects));
 
   /* ---------- Səs ---------- */
   let ac = null, master = null, noise = null, volume = 0.7, recent = [];
@@ -140,7 +144,7 @@ const FX = (() => {
   function paint(l) {
     if (!l.canvas) {
       l.canvas = document.createElement('canvas'); l.canvas.width = l.canvas.height = shape.size;
-      l.ctx = l.canvas.getContext('2d'); l.img = l.ctx.createImageData(shape.size, shape.size);
+      l.ctx = l.canvas.getContext('2d', { willReadFrequently: true }); l.img = l.ctx.createImageData(shape.size, shape.size);
     }
     const out = l.img.data, px = shape.px, { a, b, c, n } = l;
     const [cr, cg, cb] = rgb(colorOf(n)), tex = n ? digit(n) : null, stripe = n > 8;
@@ -239,7 +243,7 @@ const FX = (() => {
     bits = bits.filter(b => b.age < b.life);
     for (const d of drops) d.age += dt;
     drops = drops.filter(d => d.age < 0.3);
-    shake = Math.max(0, shake - dt * 22);
+    shake = Math.max(0, shake - Math.min(dt, 0.04) * 22);
   }
   function drawDrops(ctx) {
     for (const d of drops) {
@@ -260,7 +264,7 @@ const FX = (() => {
     ctx.globalAlpha = 1;
   }
   return {
-    B, colorOf, calm, unlock, play, setVolume, setScale, resetLooks, roll, drawBall, buildTable, chalk, sparks, confetti, drop,
+    B, colorOf, calm, setEffects, unlock, play, setVolume, setScale, resetLooks, roll, drawBall, buildTable, chalk, sparks, confetti, drop,
     update, drawDrops, drawBits, circle,
     table: () => table,
     bump(v) { if (!calm()) shake = Math.max(shake, Math.min(5, v)); },

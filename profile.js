@@ -33,7 +33,7 @@ const Profile = (() => {
     { id: 'level5', icon: '⭐', name: 'Təcrübəli', text: '5-ci səviyyəyə çat' }
   ];
   const fresh = () => ({
-    xp: 0, name: '', cue: 'klassik', felt: 'yasil', volume: 70, muted: false, tutorial: false, ach: {},
+    xp: 0, name: '', cue: 'klassik', felt: 'yasil', volume: 70, muted: false, effects: 'auto', told: false, tutorial: false, ach: {},
     stats: { games: 0, wins: 0, onlineGames: 0, onlineWins: 0, shots: 0, scored: 0, potted: 0, fouls: 0, streak: 0, bestStreak: 0, bestRun: 0 }
   });
   let data = fresh();

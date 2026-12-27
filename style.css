@@ -47,7 +47,7 @@ canvas#c { width: 100%; display: block; touch-action: none; cursor: crosshair; b
 #banner { position: absolute; inset: 0; margin: auto; height: fit-content; width: fit-content; max-width: 90%; padding: 10px 26px; border-radius: 999px; background: #1b130de6; border: 2px solid var(--gold); color: var(--gold); font: 700 clamp(16px, 3vw, 24px) Georgia, serif; text-align: center; pointer-events: none; opacity: 0; }
 #banner.show { animation: banner 1.5s ease-out; }
 #banner.bad { border-color: #e2604a; color: #ff9d7a; }
-#win { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #0008; border-radius: 22px; padding: 10px; }
+#win { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #0004; border-radius: 22px; padding: 10px; }
 #win > div { background: var(--panel); border: 2px solid var(--gold); border-radius: 16px; padding: 16px 24px; text-align: center; max-width: 360px; animation: pop .25s; }
 #win h2 { font: 700 24px Georgia, serif; color: var(--gold); }
 #win button { margin: 3px; }
@@ -136,7 +136,5 @@ dialog h3 { font-size: 15px; color: var(--gold); margin: 14px 0 6px; }
   .skill em, .help { display: none; }
   input[type=range] { width: 110px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before { animation-duration: .01ms !important; transition: none !important; }
-  #banner.show { animation: none !important; opacity: 1; }
-}
+body.calm *, body.calm *::before { animation-duration: .01ms !important; transition: none !important; }
+body.calm #banner.show { animation: none !important; opacity: 1; }

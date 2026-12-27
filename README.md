@@ -53,6 +53,10 @@ Hərəsi oyunçu başına bir dəfə.
 | 👻 Xəyal top | Ağ top rəqibin ilk topunun içindən keçir (qruplar seçiləndən sonra). |
 | 🍀 İkinci şans | Xəta olsa, masa geri qayıdır və yenidən vurursan. Xəta olmasa, xərclənmir. |
 
+## Effektlər görünmürsə
+Cihazda (məsələn, Windows-da) animasiyalar söndürülübsə, oyun konfetti, təbaşir, qığılcım və titrəməni gizlədir.
+Açmaq üçün: **Profil → Effektlər → Həmişə göstər**.
+
 ## Telefona yükləmək
 - **Android (Chrome):** Menyu → «Telefona yüklə».
 - **iPhone (Safari):** «Paylaş» → «Ana ekrana əlavə et».

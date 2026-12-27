@@ -820,6 +820,7 @@ $('tutNext').onclick = () => {
 $('tutQuit').onclick = () => newGame();
 
 /* ---------- Profil ---------- */
+const EFFECTS = [['auto', 'Cihazın ayarı ilə'], ['on', 'Həmişə göstər'], ['off', 'Göstərmə']];
 function openProfile() {
   const d = Profile.data, s = d.stats, lv = Profile.level(), box = $('profile');
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
@@ -833,6 +834,7 @@ function openProfile() {
     <small>${lv.into} / ${lv.need} XP</small>
     <h3>İstək</h3><div class="swatches">${Profile.CUES.map(c => swatch('cue', c, `linear-gradient(90deg, ${c.butt} 40%, ${c.shaft} 40%)`)).join('')}</div>
     <h3>Mahud</h3><div class="swatches">${Profile.FELTS.map(f => swatch('felt', f, f.inner)).join('')}</div>
+    <h3>Effektlər</h3><div class="swatches">${EFFECTS.map(([id, name]) => `<button data-kind="effects" data-id="${id}" class="${d.effects === id ? 'on' : ''}">${name}</button>`).join('')}</div>
     <h3>Statistika</h3>
     <div class="stats">${stat('partiya', s.games)}${stat('qələbə', s.wins)}${stat('qələbə faizi', pct(s.wins, s.games))}${stat('onlayn qələbə', `${s.onlineWins}/${s.onlineGames}`)}${stat('salınan top', s.potted)}${stat('dəqiqlik', pct(s.scored, s.shots))}${stat('xəta', s.fouls)}${stat('ən uzun top seriyası', s.bestRun)}${stat('ən uzun qələbə seriyası', s.bestStreak)}</div>
     <h3>Nailiyyətlər (${Object.keys(d.ach).length}/${Profile.ACHIEVEMENTS.length})</h3>
@@ -844,6 +846,7 @@ $('profile').onclick = e => {
   if (e.target === $('profile') || (b && b.classList.contains('close'))) return $('profile').close();
   if (!b || !b.dataset.kind) return;
   Profile.data[b.dataset.kind] = b.dataset.id; Profile.save();
+  FX.setEffects(Profile.data.effects);
   resize(); openProfile();
 };
 $('menu').onclick = openProfile;
@@ -876,6 +879,11 @@ $('install').onclick = () => {
 
 /* ---------- Başlanğıc ---------- */
 applyVolume();
+FX.setEffects(Profile.data.effects);
+if (FX.calm() && Profile.data.effects === 'auto' && !Profile.data.told) {
+  Profile.data.told = true; Profile.save();
+  toast('Cihazında animasiyalar söndürülüb, ona görə effektlər gizlidir. Açmaq üçün: Profil → Effektlər.');
+}
 fold(true);
 resize();
 newGame();
