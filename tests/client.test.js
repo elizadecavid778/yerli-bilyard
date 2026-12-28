@@ -61,7 +61,7 @@ test('oflayn siyahısındakı və səhifədəki bütün fayllar mövcuddur', () 
 });
 test('səhifədəki fayl versiyaları oflayn nüsxənin nömrəsi ilə eynidir', () => {
   const v = read('sw.js').match(/'bilyard-(\d+)'/)[1], html = read('index.html');
-  for (const f of ['style.css', 'config.js', 'core.js', 'profile.js', 'fx.js', 'app.js']) assert.ok(html.includes(`"${f}?v=${v}"`), f);
+  for (const f of ['manifest.webmanifest', 'style.css', 'config.js', 'core.js', 'profile.js', 'fx.js', 'app.js']) assert.ok(html.includes(`"${f}?v=${v}"`), f);
 });
 test('telefonda ad «Yerli Bilyard» görünür', () => {
   const m = JSON.parse(read('manifest.webmanifest'));
