@@ -289,6 +289,7 @@ function createServer(options = {}) {
       else if (m.t === 'name') { seat.name = ws.name = cleanName(m.name); castLobby(room); }
       return;
     }
+    if (m.t === 'name') { seat.name = ws.name = cleanName(m.name); return cast(room, { t: 'names', names: people(room) }); }
     const myAim = room.g.phase === 'aim' && core.shooter(room.g) === i;
     if (m.t === 'shot') {
       // Növbəsi olmayan, köhnə və ya yararsız zərbə qəbul edilmir; oyunçuya düzgün vəziyyət göndərilir

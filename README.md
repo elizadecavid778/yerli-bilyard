@@ -48,7 +48,7 @@ yaddaşdadır. Eyni səbəbdən yalnız bir nüsxə (instance) işlət.
 - **Rəqib çıxsa:** 2 nəfərlikdə qalan oyunçu udur, 2×2-də çıxanın yerinə kompüter keçir.
 
 ## Bölmələr, yazışma və səsli danışıq
-Aşağıda dörd ayrı bölmə var: **Oyun**, **Söhbət**, **Menyu** (rejim, onlayn, ayarlar) və **Profil**.
+Aşağıda dörd ayrı bölmə var: **Oyun**, **Söhbət**, **Menyu** (rejim, onlayn, ayarlar) və **Profil** (ad, səviyyə, rənglər, statistika).
 
 - **Yazışma:** onlayn otaqda və oyunda. Mesaj 200 simvola qədərdir. Oxunmamış mesajların sayı «Söhbət»də görünür.
 - **Səsli danışıq:** «📞 Danış» rəqibi çağırır, rəqib «Qoşul» basanda danışıq başlayır. 2×2-də hamı qoşula bilər.

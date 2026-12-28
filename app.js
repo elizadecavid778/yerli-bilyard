@@ -303,7 +303,8 @@ function hud() {
   for (let p = 0; p < 2; p++) {
     const el = $('p' + p), box = el.querySelector('.balls'), grp = g.groups[p];
     el.classList.toggle('active', g.turn === p && g.phase !== 'over' && (!online() || playing()));
-    el.querySelector('b').textContent = (g.size === 4 && g.turn === p && g.phase !== 'over' ? seatName(core.shooter(g)) + ' · ' : '') + nameOf(p);
+    el.querySelector('b').textContent = (g.size === 4 && g.turn === p && g.phase !== 'over' ? seatName(core.shooter(g)) + ' · ' : '')
+      + (nameOf(p) === 'Sən' && Profile.data.name ? Profile.data.name + ' (sən)' : nameOf(p));
     el.querySelector('.spent').textContent = g.arcade && !tut ? g.used.filter((u, s) => s % 2 === p).flat().map(id => SKILLS[id].icon).join(' ') : '';
     box.textContent = '';
     if (!grp) { box.textContent = 'qrup hələ seçilməyib'; continue; }
@@ -663,6 +664,7 @@ function receive(m) {
   if (m.t === 'ended') { closeNet(); keepToken(null); hud(); return notice('Oyundan çıxarıldın', 'Uzun müddət zərbə vurmadın.'); }
   if (m.t === 'state') { net.queue = []; return start(m, true); }
   if (m.t === 'presence') { net.names = m.names; setClock(m); if (!busy()) hud(); presence(m); Chat.refresh(); return; }
+  if (m.t === 'names') { net.names = m.names; if (!busy()) hud(); return Chat.refresh(); }
   if (m.t === 'chat' || m.t === 'chatlog') return Chat.receive(m);
   if (m.t === 'voice') return Chat.voice(m);
   if (m.t === 'rtc') return Chat.rtc(m);
@@ -836,11 +838,14 @@ $('copy').onclick = async () => {
 };
 $('chatOpen').onclick = () => tab('chat');
 $('nick').value = Profile.data.name;
-$('nick').onchange = $('lobbyNick').onchange = e => {
-  const name = e.target.value.trim();
+// Ad hər yerdə eynidir: Profil, Menyu və lobbi
+function rename(value) {
+  const name = value.trim().slice(0, 14);
   Profile.data.name = $('nick').value = $('lobbyNick').value = name; Profile.save();
-  if (net.phase === 'lobby') netSend({ t: 'name', name });
-};
+  if (net.phase === 'lobby' || net.phase === 'play') netSend({ t: 'name', name });
+  hud();
+}
+$('nick').onchange = $('lobbyNick').onchange = e => rename(e.target.value);
 $('ready').onclick = () => { FX.unlock(); netSend({ t: 'ready', on: !net.lobby.players[net.lobby.you].ready }); };
 $('begin').onclick = () => { FX.unlock(); netSend({ t: 'start' }); };
 $('fresh').onclick = () => $('create').click();
@@ -921,8 +926,9 @@ function openProfile() {
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
   const stat = (name, v) => `<div><b>${v}</b>${name}</div>`;
   const swatch = (kind, i, fill) => `<button data-kind="${kind}" data-id="${i.id}" class="${d[kind] === i.id ? 'on' : ''}" ${i.level > lv.level ? 'disabled' : ''}><span style="background:${fill}"></span>${i.name}${i.level > lv.level ? ` 🔒 ${nth(i.level)} səviyyə` : ''}</button>`;
-  // Buradakı bütün mətnlər proqramın özündəndir, istifadəçi mətni yoxdur
+  // Buradakı mətnlər proqramın özündəndir; oyunçunun adı aşağıda ayrıca, mətn kimi yazılır
   box.innerHTML = `
+    <form class="card nameCard"><label>Adın <input type="text" maxlength="14" autocomplete="off" placeholder="Adını yaz"></label><button class="main">Yadda saxla</button></form>
     <h2>${nth(lv.level)} səviyyə</h2>
     <div class="xp"><div style="width:${lv.into / lv.need * 100}%"></div></div>
     <small>${lv.into} / ${lv.need} XP</small>
@@ -933,7 +939,14 @@ function openProfile() {
     <div class="stats">${stat('partiya', s.games)}${stat('qələbə', s.wins)}${stat('qələbə faizi', pct(s.wins, s.games))}${stat('onlayn qələbə', `${s.onlineWins}/${s.onlineGames}`)}${stat('salınan top', s.potted)}${stat('dəqiqlik', pct(s.scored, s.shots))}${stat('xəta', s.fouls)}${stat('ən uzun top seriyası', s.bestRun)}${stat('ən uzun qələbə seriyası', s.bestStreak)}</div>
     <h3>Nailiyyətlər (${Object.keys(d.ach).length}/${Profile.ACHIEVEMENTS.length})</h3>
     <div class="ach">${Profile.ACHIEVEMENTS.map(a => `<div class="${d.ach[a.id] ? 'got' : ''}">${a.icon} <b>${a.name}</b><br>${a.text}</div>`).join('')}</div>`;
+  box.querySelector('input').value = d.name;
 }
+$('profile').onsubmit = e => {
+  e.preventDefault();
+  const box = e.target.querySelector('input');
+  rename(box.value); box.value = Profile.data.name; box.blur();
+  toast(Profile.data.name ? `Adın: ${Profile.data.name} ✓` : 'Ad silindi');
+};
 $('profile').onclick = e => {
   const b = e.target.closest('button');
   if (!b || !b.dataset.kind) return;

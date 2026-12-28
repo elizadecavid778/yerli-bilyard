@@ -127,6 +127,10 @@ body[data-tab=chat] { height: 100vh; height: 100dvh; overflow: hidden; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
 .card > label { justify-content: space-between; min-height: 48px; border-bottom: 1px solid #33241a; }
 .card > button { margin: 12px 6px 0 0; }
+.nameCard { display: flex; gap: 10px; align-items: center; }
+.nameCard label { flex: 1; min-width: 0; border: 0; }
+.nameCard input { flex: 1; min-width: 0; width: 100%; font-size: 16px; }
+.nameCard button { margin: 0; white-space: nowrap; }
 .card > p { color: var(--dim); font-size: 14px; }
 #pageChat { flex-direction: column; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .chatTop { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #251a11; border-bottom: 1px solid var(--line); }

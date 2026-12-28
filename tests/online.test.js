@@ -315,6 +315,12 @@ test('yazışma: mətn təmizlənir, hamıya çatır, qayıdan oyunçu tarixçə
   const a2 = new Player(server, 'P1'), log = a2.next('chatlog'); await a2.open(a.token);
   assert.deepEqual((await log).list.map(l => l.me), [true, false]);
 });
+test('ad oyunun ortasında dəyişir və hamıya göndərilir', async t => {
+  const server = await boot(t), { all: [a, b] } = await room(server, 2);
+  const got = b.next('names'); a.send({ t: 'name', name: ' <Rəşad> ' });
+  assert.deepEqual((await got).names.map(n => n.name), ['Rəşad', 'P2']);
+  const line = b.next('chat'); a.send({ t: 'chat', text: 'salam' }); assert.equal((await line).name, 'Rəşad');
+});
 test('yazışma lobbidə də işləyir, təsadüfi növbədə yox', async t => {
   const server = await boot(t), a = new Player(server, 'A'), b = new Player(server, 'B'); await a.open(); await b.open();
   const lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const { code } = await lobby;
