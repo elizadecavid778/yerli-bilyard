@@ -297,7 +297,46 @@ test('ləqəb təmizlənir, hazır çat ötürülür, ping cavab verir', async t
   const names = (await start).names.map(n => n.name);
   assert.ok(names[0].length <= 14 && !/[<>\n\u202e]/.test(names[0]) && names[0].includes('Əli')); assert.equal(names[1], 'Oyunçu');
   const chat = b.next('chat'); a.send({ t: 'chat', i: 3 });
-  assert.deepEqual(await chat, { t: 'chat', seat: 0, i: 3 });
+  const { at, ...line } = await chat;
+  assert.ok(at); assert.deepEqual(line, { t: 'chat', seat: 0, name: names[0], i: 3 });
+});
+test('yazışma: mətn təmizlənir, hamıya çatır, qayıdan oyunçu tarixçəni alır', async t => {
+  const server = await boot(t), { all: [a, b] } = await room(server, 2);
+  let got = b.next('chat'); a.send({ t: 'chat', text: '  Salam\u202e\n necəsən? 👨‍👩‍👧 <b>' });
+  let m = await got; assert.equal(m.text, 'Salam   necəsən? 👨‍👩‍👧 <b>'); assert.equal(m.seat, 0); assert.equal(m.name, 'P1');
+  a.send({ t: 'chat', text: 'çox tez' }); // 0,6 saniyə keçməyib
+  got = a.next('chat'); b.send({ t: 'chat', text: 'ə'.repeat(400) });
+  m = await got; assert.equal(m.seat, 1); assert.equal([...m.text].length, 200);
+  await sleep(650);
+  for (const bad of ['   ', 5, null, {}]) a.send({ t: 'chat', text: bad });
+  const pong = a.next('pong'); a.send({ t: 'ping', at: 1 }); await pong;
+  assert.equal(b.log.filter(x => x.t === 'chat').length, 2);
+  a.drop(); await b.next('presence');
+  const a2 = new Player(server, 'P1'), log = a2.next('chatlog'); await a2.open(a.token);
+  assert.deepEqual((await log).list.map(l => l.me), [true, false]);
+});
+test('yazışma lobbidə də işləyir, təsadüfi növbədə yox', async t => {
+  const server = await boot(t), a = new Player(server, 'A'), b = new Player(server, 'B'); await a.open(); await b.open();
+  const lobby = a.next('lobby'); a.send({ t: 'create', size: 2 }); const { code } = await lobby;
+  const seat = b.next('seat'); b.send({ t: 'join', code }); await seat;
+  const got = a.next('chat'); b.send({ t: 'chat', text: 'Gəldim' }); assert.equal((await got).name, 'B');
+  const c = new Player(server, 'C'); await c.open(); const q = c.next('lobby'); c.send({ t: 'random', size: 2 }); await q;
+  const pong = c.next('pong'); c.send({ t: 'chat', text: 'kimsə var?' }); c.send({ t: 'ping', at: 1 }); await pong;
+  assert.equal(c.log.filter(m => m.t === 'chat').length, 0);
+});
+test('zəng: məlumat yalnız ikisi də qoşulanda ötürülür, kəsiləndə danışıqdan çıxır', async t => {
+  const server = await boot(t), { all: [a, b] } = await room(server, 2);
+  let v = b.next('voice'); a.send({ t: 'voice', on: true }); assert.deepEqual((await v).seats, [0]);
+  a.send({ t: 'rtc', to: 1, data: { ice: 'gizli ünvan' } }); // b hələ razı deyil
+  v = a.next('voice'); b.send({ t: 'voice', on: true }); assert.deepEqual((await v).seats, [0, 1]);
+  assert.equal(b.log.filter(m => m.t === 'rtc').length, 0);
+  let r = b.next('rtc'); a.send({ t: 'rtc', to: 1, data: { sdp: 'x'.repeat(4000) } });
+  let m = await r; assert.equal(m.from, 0); assert.equal(m.data.sdp.length, 4000);
+  a.send({ t: 'rtc', to: 1, data: { sdp: 'x'.repeat(9000) } }); a.send({ t: 'rtc', to: 7, data: {} }); a.send({ t: 'rtc', to: 0, data: {} });
+  v = b.next('voice'); a.drop(); assert.deepEqual((await v).seats, [1]);
+  assert.equal(b.log.filter(x => x.t === 'rtc').length, 1);
+  const a2 = new Player(server, 'P1'), list = a2.next('voice'); await a2.open(a.token); assert.deepEqual((await list).seats, [1]);
+  v = a2.next('voice'); b.send({ t: 'voice', on: false }); assert.deepEqual((await v).seats, []);
 });
 test('heartbeat: cavab verməyən bağlantı kəsilir', async t => {
   const server = await boot(t, { heartbeatMs: 60 }), { all: [a, b] } = await room(server, 2);

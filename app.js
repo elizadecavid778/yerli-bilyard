@@ -80,9 +80,21 @@ Profile.onEvent(e => {
   else toast(`${e.item.icon} Nailiyyət: ${e.item.name}`);
 });
 
-// Telefonda menyu yığılır ki, masa ekrana sığsın
-function fold(on) { document.body.classList.toggle('folded', on); $('fold').setAttribute('aria-expanded', !on); }
-$('fold').onclick = () => fold(!document.body.classList.contains('folded'));
+/* ---------- Bölmələr: Oyun, Söhbət, Menyu, Profil ---------- */
+let tabName = 'play', restByTab = false;
+function tab(name) {
+  tabName = name;
+  document.body.dataset.tab = name;
+  for (const b of $('tabs').children) b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false');
+  // Başqa bölməyə keçəndə yerli oyun gözləyir, qayıdanda davam edir
+  if (name !== 'play' && !paused && canPause() && g.shotNo) { setPaused(true); restByTab = true; }
+  else if (name === 'play' && restByTab) { restByTab = false; setPaused(false); }
+  if (name === 'chat') Chat.opened();
+  if (name === 'profile') openProfile();
+  scrollTo(0, 0);
+}
+for (const b of $('tabs').children) b.onclick = () => tab(b.dataset.tab);
+const warn = text => { say(text); if (tabName !== 'play') toast(text); };
 
 /* ---------- Oyunun gedişi ---------- */
 function clearShot() {
@@ -101,7 +113,7 @@ function setPaused(on) {
 }
 function newGame() {
   clearTimeout(aiTimer);
-  paused = false; $('rest').hidden = true;
+  paused = restByTab = false; $('rest').hidden = true;
   clearShot();
   tut = null; $('tut').hidden = true; $('players').hidden = false;
   g = core.createGame({ size: vsAI() ? 2 : Number($('seats').value), arcade: $('game').value === 'arcade', starter: online() ? 0 : round % 2 });
@@ -311,6 +323,8 @@ function hud() {
   $('new').disabled = online();
   $('pause').hidden = !canPause();
   $('game').disabled = $('seats').disabled = online() && net.phase !== 'off';
+  // Başqa bölmədə olanda növbənin gəldiyi bilinsin
+  $('tabs').children[0].classList.toggle('dot', online() && tabName !== 'play' && canAct());
   skillHud();
 }
 
@@ -481,7 +495,7 @@ cv.addEventListener('pointerup', () => {
 });
 cv.addEventListener('pointercancel', () => { drag = null; });
 addEventListener('keydown', e => {
-  if ($('profile').open || /INPUT|SELECT|BUTTON/.test(e.target.tagName) || !canAct()) return;
+  if (tabName !== 'play' || /INPUT|SELECT|BUTTON/.test(e.target.tagName) || !canAct()) return;
   const fine = e.shiftKey ? 0.002 : 0.015;
   if (e.key === 'ArrowLeft') aim -= fine;
   else if (e.key === 'ArrowRight') aim += fine;
@@ -499,12 +513,12 @@ $('curve').oninput = () => { const v = +$('curve').value; $('curveName').textCon
 $('pause').onclick = () => setPaused(true);
 $('resume').onclick = () => { FX.unlock(); setPaused(false); };
 $('restNew').onclick = () => newGame();
-$('new').onclick = () => { FX.unlock(); newGame(); fold(true); };
+$('new').onclick = () => { FX.unlock(); newGame(); tab('play'); };
 function restart() {
   leaveOnline();
   wins = [0, 0]; round = 0; newGame();
-  fold(!online());
   $('online').hidden = !online();
+  $('onlineHint').textContent = serverUrl() ? 'Təsadüfi rəqib tap, otaq yarat və ya dostunun kodu ilə qoşul.' : NO_SERVER;
   $('seatsBox').hidden = vsAI();
   $('levelBox').hidden = !vsAI();
   hud();
@@ -523,7 +537,6 @@ $('again').onclick = () => {
 const NO_SERVER = 'Onlayn server hələ qoşulmayıb. Kompüterə qarşı və bir cihazda oynamaq olar.';
 const net = { ws: null, phase: 'off', live: false, you: 0, names: [], token: null, want: null, since: 0, tries: 0, timer: null,
   slow: null, lobby: null, seen: 0, ping: null, deadline: 0, left: 0, paused: false, queue: [], auto: false, lastAim: '', tick: 0, boot: null, recent: true };
-const CHATS = ['Salam! 👋', 'Uğurlar!', 'Əla zərbə! 👏', 'Bəxtin gətirdi 😄', 'Təşəkkürlər!', 'Tələsmə, düşün', 'Bir də oynayaq?', 'Yaxşı oyun idi 🤝', '😂', '😮', '🔥', '🎱'];
 
 function serverUrl() {
   const set = String(window.BILYARD_SERVER || '').trim().replace(/\/+$/, '');
@@ -555,15 +568,17 @@ function closeNet() {
   Object.assign(net, { ws: null, phase: 'off', live: false, want: null, lobby: null, queue: [], ping: null, tries: 0, auto: false });
   if (ws) { ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null; ws.close(); }
   conn('', 'qoşulmayıb');
-  if (online()) fold(false);
-  $('quit').disabled = true; $('lobby').hidden = $('chatOpen').hidden = $('chat').hidden = $('timer').hidden = true;
+  $('quit').disabled = true; $('lobby').hidden = $('chatOpen').hidden = $('timer').hidden = true;
   for (const p of [0, 1]) $('p' + p).querySelector('small').textContent = '';
+  Chat.reset(false);
 }
 // want: qoşulandan sonra göndəriləcək istək (random, create, join)
 function goOnline(want) {
-  if (!serverUrl()) return say(NO_SERVER);
+  if (!serverUrl()) return warn(NO_SERVER);
   FX.unlock();
   leaveOnline();
+  Chat.reset(true);
+  tab('play');
   wins = [0, 0]; newGame();
   Object.assign(net, { want, phase: 'connecting', since: Date.now() });
   $('quit').disabled = false;
@@ -600,6 +615,7 @@ function retry() {
   conn('bad', 'əlaqə kəsildi, qayıdır…');
   if (net.phase === 'play') say('Əlaqə kəsildi. Yerin 60 saniyə saxlanılır, yenidən qoşulur…');
   sent = false;
+  Chat.refresh();
   net.timer = setTimeout(connect, Math.min(4000, 400 * 2 ** net.tries++));
   hud();
 }
@@ -629,7 +645,7 @@ function receive(m) {
     if (queued) return netSend({ t: 'random', size: net.lobby.size, arcade: net.lobby.arcade });
     const silent = net.auto && !net.recent;
     closeNet(); hud();
-    if (silent) return say('Təsadüfi rəqib tap, otaq yarat və ya kodla qoşul.');
+    if (silent) return tab('menu'), say('Təsadüfi rəqib tap, otaq yarat və ya kodla qoşul.');
     if (restarted) return notice('Server yenidən başladı', 'Ona görə otaq və davam edən oyun itdi. Yeni otaq yaradıb dostlarını yenidən çağır.');
     return notice('Yerin müddəti bitdi', 'Vaxtında qayıtmadığın üçün oyun başa çatdı.');
   }
@@ -646,8 +662,10 @@ function receive(m) {
   if (m.t === 'error') { closeNet(); hud(); return notice('Qoşulmaq olmadı', m.text); }
   if (m.t === 'ended') { closeNet(); keepToken(null); hud(); return notice('Oyundan çıxarıldın', 'Uzun müddət zərbə vurmadın.'); }
   if (m.t === 'state') { net.queue = []; return start(m, true); }
-  if (m.t === 'presence') { net.names = m.names; setClock(m); if (!busy()) hud(); presence(m); return; }
-  if (m.t === 'chat') return bubble(m.seat, CHATS[m.i]);
+  if (m.t === 'presence') { net.names = m.names; setClock(m); if (!busy()) hud(); presence(m); Chat.refresh(); return; }
+  if (m.t === 'chat' || m.t === 'chatlog') return Chat.receive(m);
+  if (m.t === 'voice') return Chat.voice(m);
+  if (m.t === 'rtc') return Chat.rtc(m);
   if (m.t === 'votes') return say(`Yenidən oynamaq istəyənlər: ${m.votes}/${m.need}.`);
   if (m.t === 'aim') {
     if (!busy() && g.phase === 'aim' && core.shooter(g) === m.seat && m.seat !== net.you && !net.queue.length) {
@@ -663,7 +681,8 @@ function receive(m) {
 function showLobby(m) {
   const me = m.players[m.you], host = me.host, missing = m.size - m.players.length;
   const ok = !missing && m.players.every(p => p.online && (p.host || p.ready));
-  fold(true);
+  if (tabName !== 'chat') tab('play');
+  Chat.refresh();
   $('code').value = m.code;
   $('lobbyTitle').textContent = m.code ? (host ? 'Sənin otağın' : `${m.players[0].name} — otaq`) : 'Rəqib axtarılır…';
   $('lobbyText').textContent = !m.code ? `${m.players.length}/${m.size} oyunçu. Hamı tapılan kimi oyun başlayacaq.`
@@ -692,6 +711,7 @@ function notice(title, text) {
   for (const id of ['lobbyCode', 'lobbyNickBox', 'ready', 'begin', 'copy']) $(id).hidden = true;
   $('fresh').hidden = $('out').hidden = false;
   $('lobby').hidden = false; $('win').hidden = true;
+  tab('play');
   say(title + '. ' + text);
 }
 // Zərbələr sıra ilə göstərilir: növbəti yalnız toplar dayananda başlayır
@@ -723,7 +743,8 @@ function start(m, resumed) {
   $('seats').value = m.game.size; $('game').value = m.game.arcade ? 'arcade' : 'classic';
   g = m.game; wins = m.wins; round = m.round; aim = 0;
   $('win').hidden = $('lobby').hidden = true; $('chatOpen').hidden = false; $('quit').disabled = false;
-  fold(true);
+  if (!resumed) tab('play');
+  Chat.refresh();
   if (!resumed) { FX.resetLooks(); Profile.startGame(); }
   setClock(m);
   hud();
@@ -754,7 +775,6 @@ function bubble(seat, text) {
   el.className = 'bubble';
   el.textContent = (g.size === 4 && seat !== net.you ? seatName(seat) + ': ' : '') + text;
   box.appendChild(el);
-  FX.play('chat');
   setTimeout(() => el.remove(), 3500);
 }
 function setClock(m, at = performance.now()) {
@@ -801,11 +821,11 @@ $('random').onclick = () => goOnline(lobbyWish('random'));
 $('create').onclick = () => goOnline(lobbyWish('create'));
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
-  if (code.length !== 5) return say('5 simvollu otaq kodunu yaz.');
+  if (code.length !== 5) return warn('5 simvollu otaq kodunu yaz.');
   goOnline({ t: 'join', code });
 };
 $('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); };
-$('quit').onclick = () => { leaveOnline(); newGame(); say('Oyundan çıxdın.'); hud(); };
+$('quit').onclick = () => { leaveOnline(); newGame(); say('Oyundan çıxdın.'); hud(); tab('menu'); };
 $('copy').onclick = async () => {
   const url = location.origin + location.pathname + '?otaq=' + $('code').value;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
@@ -814,13 +834,7 @@ $('copy').onclick = async () => {
   }
   navigator.clipboard.writeText(url).then(() => toast('Link kopyalandı'), () => say(url));
 };
-CHATS.forEach((text, i) => {
-  const b = document.createElement('button');
-  b.textContent = text;
-  b.onclick = () => { netSend({ t: 'chat', i }); $('chat').hidden = true; };
-  $('chat').appendChild(b);
-});
-$('chatOpen').onclick = () => { $('chat').hidden = !$('chat').hidden; };
+$('chatOpen').onclick = () => tab('chat');
 $('nick').value = Profile.data.name;
 $('nick').onchange = $('lobbyNick').onchange = e => {
   const name = e.target.value.trim();
@@ -848,7 +862,7 @@ const TUTORIAL = [
     cue: [250, 250], balls: { 1: [600, 200], 9: [660, 300], 8: [740, 250] }, info: true }
 ];
 function tutorialStep(i) {
-  fold(true);
+  tab('play');
   const step = TUTORIAL[i];
   clearShot(); clearTimeout(aiTimer);
   tut = { i, step, wait: false };
@@ -887,7 +901,7 @@ function tutorialShot() {
   if (step.again) say(step.again);
 }
 $('teach').onclick = () => {
-  if (online() && net.phase !== 'off') return say('Əvvəlcə onlayn oyundan çıx.');
+  if (online() && net.phase !== 'off') return warn('Əvvəlcə onlayn oyundan çıx.');
   FX.unlock();
   $('mode').value = 'ai'; restart();
   tutorialStep(0);
@@ -909,7 +923,6 @@ function openProfile() {
   const swatch = (kind, i, fill) => `<button data-kind="${kind}" data-id="${i.id}" class="${d[kind] === i.id ? 'on' : ''}" ${i.level > lv.level ? 'disabled' : ''}><span style="background:${fill}"></span>${i.name}${i.level > lv.level ? ` 🔒 ${nth(i.level)} səviyyə` : ''}</button>`;
   // Buradakı bütün mətnlər proqramın özündəndir, istifadəçi mətni yoxdur
   box.innerHTML = `
-    <button class="close" aria-label="Bağla">✕</button>
     <h2>${nth(lv.level)} səviyyə</h2>
     <div class="xp"><div style="width:${lv.into / lv.need * 100}%"></div></div>
     <small>${lv.into} / ${lv.need} XP</small>
@@ -920,17 +933,14 @@ function openProfile() {
     <div class="stats">${stat('partiya', s.games)}${stat('qələbə', s.wins)}${stat('qələbə faizi', pct(s.wins, s.games))}${stat('onlayn qələbə', `${s.onlineWins}/${s.onlineGames}`)}${stat('salınan top', s.potted)}${stat('dəqiqlik', pct(s.scored, s.shots))}${stat('xəta', s.fouls)}${stat('ən uzun top seriyası', s.bestRun)}${stat('ən uzun qələbə seriyası', s.bestStreak)}</div>
     <h3>Nailiyyətlər (${Object.keys(d.ach).length}/${Profile.ACHIEVEMENTS.length})</h3>
     <div class="ach">${Profile.ACHIEVEMENTS.map(a => `<div class="${d.ach[a.id] ? 'got' : ''}">${a.icon} <b>${a.name}</b><br>${a.text}</div>`).join('')}</div>`;
-  if (!box.open) box.showModal();
 }
 $('profile').onclick = e => {
   const b = e.target.closest('button');
-  if (e.target === $('profile') || (b && b.classList.contains('close'))) return $('profile').close();
   if (!b || !b.dataset.kind) return;
   Profile.data[b.dataset.kind] = b.dataset.id; Profile.save();
   FX.setEffects(Profile.data.effects);
   resize(); openProfile();
 };
-$('menu').onclick = openProfile;
 function applyVolume() {
   const d = Profile.data;
   $('volume').value = d.volume; $('sound').textContent = d.muted || !d.volume ? '🔇' : '🔊';
@@ -952,7 +962,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); if (!installe
 addEventListener('appinstalled', () => { $('install').hidden = true; });
 if (iosSafari && !installed) $('install').hidden = false;
 $('install').onclick = () => {
-  if (!installPrompt) return say('Safari-də «Paylaş» düyməsini, sonra «Ana ekrana əlavə et» seçimini bas.');
+  if (!installPrompt) return warn('Safari-də «Paylaş» düyməsini, sonra «Ana ekrana əlavə et» seçimini bas.');
   installPrompt.prompt();
   installPrompt = null;
   $('install').hidden = true;
@@ -961,12 +971,13 @@ $('install').onclick = () => {
 /* ---------- Başlanğıc ---------- */
 applyVolume();
 FX.setEffects(Profile.data.effects);
-fold(true);
 resize();
 newGame();
+tab('play');
 new ResizeObserver(resize).observe(document.querySelector('.stage'));
 requestAnimationFrame(frame);
-(function boot() {
+// chat.js yüklənəndən sonra çağırılır
+function boot() {
   const invite = (new URLSearchParams(location.search).get('otaq') || '').toUpperCase().slice(0, 5);
   let token = null, age = Infinity;
   try {
@@ -981,14 +992,12 @@ requestAnimationFrame(frame);
     if (!Profile.data.tutorial && !Profile.data.stats.games) say('İlk dəfədir? «Təlim» düyməsi iki dəqiqəyə hər şeyi göstərir.');
     return;
   }
-  $('mode').value = 'online'; fold(false);
-  $('online').hidden = $('seatsBox').hidden = false; $('levelBox').hidden = true;
-  newGame();
+  $('mode').value = 'online'; restart();
   $('code').value = invite;
-  if (!serverUrl()) return say(NO_SERVER);
+  if (!serverUrl()) return tab('menu');
   Object.assign(net, { phase: 'connecting', since: Date.now(), token, auto: !invite, recent: age < 300000, want: invite ? { t: 'join', code: invite } : null });
   $('quit').disabled = false;
   say(token ? 'Oyuna qayıdılır…' : 'Otağa qoşulur…');
   hud();
   connect();
-})();
+}

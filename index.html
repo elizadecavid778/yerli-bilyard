@@ -5,20 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Yerli Bilyard</title>
 <meta name="description" content="8-top bilyard: kompüterə qarşı, bir telefonda və ya onlayn, 2 və 4 nəfər.">
-<link rel="manifest" href="manifest.webmanifest?v=8">
+<link rel="manifest" href="manifest.webmanifest?v=9">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#0e0a08">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Yerli Bilyard">
 <meta name="application-name" content="Yerli Bilyard">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
   <h1>YERLİ BİLYARD</h1>
-  <div class="quick"><button id="fold" aria-expanded="false">☰ Menyu</button><button id="pause">⏸ Fasilə</button><span id="conn">qoşulmayıb</span></div>
-  <div class="bar">
+  <div class="quick"><button id="pause">⏸ Fasilə</button><span id="conn">qoşulmayıb</span></div>
+</header>
+
+<div id="callBar" role="status" hidden>
+  <span id="callText"></span>
+  <button id="callJoin" class="main">Qoşul</button>
+  <button id="callNo">İndi yox</button>
+  <button id="callMic"></button>
+  <button id="callEnd" class="end">Bitir</button>
+</div>
+
+<section class="page" id="pageMenu">
+  <div class="card">
+    <h2>🎱 Yeni oyun</h2>
     <label>Rejim
       <select id="mode">
         <option value="ai">Kompüterə qarşı</option>
@@ -45,13 +57,12 @@
         <option value="2">Çətin</option>
       </select>
     </label>
-    <button id="new">Yeni oyun</button>
-    <button id="teach">Təlim</button>
-    <button id="menu">Profil</button>
-    <button id="install" hidden>Telefona yüklə</button>
-    <label><button id="sound" aria-label="Səsi aç və ya bağla">🔊</button><input type="range" id="volume" min="0" max="100" aria-label="Səs səviyyəsi" style="width:80px"></label>
+    <button id="new" class="main">▶ Oyna</button>
+    <button id="teach">🎓 Təlim</button>
   </div>
-  <div class="bar" id="online" hidden>
+  <div class="card" id="online" hidden>
+    <h2>🌍 Onlayn</h2>
+    <p id="onlineHint"></p>
     <label>Ləqəb <input type="text" id="nick" maxlength="14" autocomplete="off" placeholder="Adın"></label>
     <button id="random">Təsadüfi rəqib</button>
     <button id="create">Otaq yarat</button>
@@ -59,7 +70,26 @@
     <button id="join">Qoşul</button>
     <button id="quit" disabled>Çıx</button>
   </div>
-</header>
+  <div class="card">
+    <h2>⚙️ Ayarlar</h2>
+    <label>Səs <button id="sound" aria-label="Səsi aç və ya bağla">🔊</button><input type="range" id="volume" min="0" max="100" aria-label="Səs səviyyəsi" style="width:80px"></label>
+    <button id="install" hidden>Telefona yüklə</button>
+  </div>
+</section>
+
+<section class="page" id="pageChat">
+  <div class="chatTop">
+    <div><b id="chatName">Söhbət</b><small id="chatState"></small></div>
+    <button id="hush" hidden aria-label="Mesajları və zəngləri gizlət və ya göstər">🔔</button>
+    <button id="callStart" aria-label="Səsli danışıq">📞 Danış</button>
+  </div>
+  <div id="chatEmpty"><p id="chatHint"></p><button id="chatGo" class="main">Onlayn oyna</button></div>
+  <div id="lines" role="log" aria-live="polite"></div>
+  <div id="quickWords"></div>
+  <form id="chatForm"><input type="text" id="text" maxlength="200" autocomplete="off" placeholder="Mesaj yaz" aria-label="Mesaj"><button id="send" class="main" aria-label="Göndər">➤</button></form>
+</section>
+
+<section class="page" id="profile"></section>
 
 <main class="wrap">
   <div id="tut" hidden>
@@ -119,21 +149,26 @@
     <label>Fırlanma <input type="range" id="spin" min="-100" max="100" value="0"><span id="spinName">düz</span></label>
     <label id="curveBox" hidden>Əyrilik <input type="range" id="curve" min="-100" max="100" value="60"><span id="curveName">sağa</span></label>
     <button id="shoot" class="main">Vur</button>
-    <button id="chatOpen" hidden aria-label="Hazır mesajlar">💬</button>
+    <button id="chatOpen" hidden aria-label="Söhbəti aç">💬<i id="unreadPlay" class="badge" hidden></i></button>
   </div>
-  <div id="chat" hidden></div>
   <div id="skills" hidden></div>
   <div id="skillHelp" hidden></div>
   <div class="help">Siçanla nişan al, basıb geri çək və burax. Telefonda: barmaqla nişan al, sonra «Vur». Klaviatura: ← → dəqiq nişan, ↑ ↓ güc, boşluq — vur.</div>
 </section>
 
 <div id="toasts" role="status"></div>
-<dialog id="profile"></dialog>
+<nav id="tabs">
+  <button data-tab="play"><i>🎱</i>Oyun</button>
+  <button data-tab="chat"><i>💬</i>Söhbət<em id="unread" class="badge" hidden></em></button>
+  <button data-tab="menu"><i>☰</i>Menyu</button>
+  <button data-tab="profile"><i>👤</i>Profil</button>
+</nav>
 
-<script src="config.js?v=8"></script>
-<script src="core.js?v=8"></script>
-<script src="profile.js?v=8"></script>
-<script src="fx.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="core.js?v=9"></script>
+<script src="profile.js?v=9"></script>
+<script src="fx.js?v=9"></script>
+<script src="app.js?v=9"></script>
+<script src="chat.js?v=9"></script>
 </body>
 </html>

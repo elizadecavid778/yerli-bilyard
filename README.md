@@ -38,7 +38,7 @@ yaddaşdadır. Eyni səbəbdən yalnız bir nüsxə (instance) işlət.
 ## Onlayn necə işləyir
 - **Otaq:** sahib otaq yaradır, «Dəvət et» ilə link göndərir (telefonda paylaşma menyusu açılır). Qonaqlar «Hazıram» basır,
   sahib «Oyunu başlat» basır. Təsadüfi rəqibdə oyun hamı tapılan kimi özü başlayır.
-- **Mesajlar:** `join`, `ready`, `start`, `aim`, `shot`, `state`, `leave`, `rejoin`, `rematch`. Server naməlum, 1 KB-dan uzun,
+- **Mesajlar:** `join`, `ready`, `start`, `aim`, `shot`, `state`, `leave`, `rejoin`, `rematch`, `chat`, `voice`, `rtc`. Server naməlum, 1 KB-dan uzun,
   çox tez-tez və növbəsiz gələn mesajları nəzərə almır.
 - **Server yenidən başlasa:** oyun itir, ekranda bunun səbəbi və «Yeni otaq yarat» düyməsi çıxır.
 - **Nəticəni server hesablayır.** Brauzer yalnız bucağı, gücü və bacarığı göndərir; server növbəni yoxlayır, qiymətləri
@@ -46,6 +46,16 @@ yaddaşdadır. Eyni səbəbdən yalnız bir nüsxə (instance) işlət.
 - **Qayıtmaq:** əlaqə kəsilsə və ya səhifə yenilənsə, yer 60 saniyə saxlanılır.
 - **Vaxt:** hər zərbəyə 30 saniyə. Əlaqəsi kəsilən oyunçunun vaxtı dayanır. Dalbadal 3 dəfə vaxtı bitən oyundan çıxarılır.
 - **Rəqib çıxsa:** 2 nəfərlikdə qalan oyunçu udur, 2×2-də çıxanın yerinə kompüter keçir.
+
+## Bölmələr, yazışma və səsli danışıq
+Aşağıda dörd ayrı bölmə var: **Oyun**, **Söhbət**, **Menyu** (rejim, onlayn, ayarlar) və **Profil**.
+
+- **Yazışma:** onlayn otaqda və oyunda. Mesaj 200 simvola qədərdir. Oxunmamış mesajların sayı «Söhbət»də görünür.
+- **Səsli danışıq:** «📞 Danış» rəqibi çağırır, rəqib «Qoşul» basanda danışıq başlayır. 2×2-də hamı qoşula bilər.
+- **🔔/🔕** rəqibin mesajlarını və zənglərini gizlədir.
+- Səs serverdən keçmir, telefonlar arasında birbaşa gedir. Ona görə danışıqda tərəflərin cihazları bir-birinin internet
+  ünvanını (IP) görür. Bəzi mobil şəbəkələr birbaşa bağlantıya icazə vermir; onda səs qoşulmur, yazışma və oyun işləyir.
+- Mikrofon yalnız `https` ünvanında və ya `localhost`-da işləyir. `http://KOMPUTERIN-IP…` ünvanında işləmir.
 
 ## Bacarıqlar (Arkada)
 Hərəsi oyunçu başına bir dəfə. Bir zərbəyə yalnız bir bacarıq seçilir və vurana qədər ləğv etmək olar. Zərbədən sonra xəta olsa da,
@@ -78,7 +88,8 @@ Düymə yalnız quraşdırmaq mümkün olanda görünür.
 |---|---|
 | `core.js` | Fizika, qaydalar, bacarıqlar, kompüter oyunçu (brauzer və server üçün eyni) |
 | `server.js` | WebSocket server, otaqlar |
-| `app.js` | Ekran, idarəetmə, onlayn bağlantı, təlim |
+| `app.js` | Ekran, bölmələr, idarəetmə, onlayn bağlantı, təlim |
+| `chat.js` | Yazışma və səsli danışıq |
 | `fx.js` | Səs, fırlanan toplar, effektlər |
 | `profile.js` | XP, nailiyyətlər, statistika, rənglər |
 | `config.js` | Server ünvanı |

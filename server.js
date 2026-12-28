@@ -16,6 +16,7 @@ const FILES = {
   '/core.js': ['core.js', 'text/javascript; charset=utf-8'],
   '/fx.js': ['fx.js', 'text/javascript; charset=utf-8'],
   '/profile.js': ['profile.js', 'text/javascript; charset=utf-8'],
+  '/chat.js': ['chat.js', 'text/javascript; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
@@ -25,6 +26,8 @@ const FILES = {
 };
 const CHAT_COUNT = 12;
 const MAX_MESSAGE = 1024; // bundan uzun mesaj oxunmur
+const MAX_RTC = 8192;     // zəngin qoşulma məlumatı daha uzundur
+const MAX_TEXT = 200, CHAT_LOG = 50;
 const STRIKE_MS = 600; // istək animasiyası üçün ehtiyat
 
 function createServer(options = {}) {
@@ -61,6 +64,9 @@ function createServer(options = {}) {
   const people = room => room.seats.map(s => ({ name: s.name, ai: s.ai, online: s.ai || !!s.ws }));
   const cleanName = v => String(v == null ? '' : v).replace(/[\p{C}<>]/gu, '').trim().slice(0, 14) || 'Oyunçu';
 
+  // Emojilər qalır, idarəedici və yazı istiqamətini çevirən simvollar silinir
+  const cleanText = v => typeof v === 'string' ? [...v.replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, ' ').trim()].slice(0, MAX_TEXT).join('') : '';
+
   function newCode() {
     const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
     let code;
@@ -70,7 +76,7 @@ function createServer(options = {}) {
 
   /* ---------- Otaq ---------- */
   function newRoom(size, arcade, code) {
-    return { size, arcade, code, seats: [], started: false, g: null, wins: [0, 0], round: 0, votes: new Set(),
+    return { size, arcade, code, seats: [], started: false, g: null, wins: [0, 0], round: 0, votes: new Set(), log: [],
       turnTimer: null, aiTimer: null, deadline: 0, left: 0, paused: false };
   }
   function lobbyInfo(room) {
@@ -81,7 +87,7 @@ function createServer(options = {}) {
   // Kodlu otaqda sahib başladır: otaq dolu, hamı yerində və hazır olmalıdır
   const canStart = room => room.seats.length === room.size && room.seats.every((s, i) => s.ws && (i === 0 || s.ready));
   function sit(room, ws, name) {
-    const seat = { token: crypto.randomUUID(), name, ws, room, ai: false, dropTimer: null, timeouts: 0, chatAt: 0, ready: false };
+    const seat = { token: crypto.randomUUID(), name, ws, room, ai: false, dropTimer: null, timeouts: 0, chatAt: 0, ready: false, voice: false };
     seats.set(seat.token, seat);
     room.seats.push(seat);
     ws.seat = seat;
@@ -151,6 +157,26 @@ function createServer(options = {}) {
     room.aiTimer = setTimeout(() => shoot(room, plan), Math.min(700, cfg.aiDelayMs));
   }
 
+  /* ---------- Yazışma və səsli danışıq ---------- */
+  function chat(seat, m) {
+    const room = seat.room;
+    if (!room.started && !room.code) return; // təsadüfi növbədə hələ rəqib yoxdur
+    const text = m.text === undefined ? '' : cleanText(m.text);
+    if (!text && !(Number.isInteger(m.i) && m.i >= 0 && m.i < CHAT_COUNT)) return;
+    if (Date.now() - seat.chatAt < 600) return;
+    seat.chatAt = Date.now();
+    const line = { seat, name: seat.name, at: seat.chatAt, ...(text ? { text } : { i: m.i }) };
+    room.log.push(line);
+    if (room.log.length > CHAT_LOG) room.log.shift();
+    cast(room, { t: 'chat', ...line, seat: room.seats.indexOf(seat) });
+  }
+  const voiceList = room => ({ t: 'voice', seats: room.seats.flatMap((s, i) => s.voice ? [i] : []) });
+  function setVoice(seat, on) {
+    if (seat.voice === on) return;
+    seat.voice = on;
+    if (seat.room.started) cast(seat.room, voiceList(seat.room));
+  }
+
   /* ---------- Əlaqənin kəsilməsi, qayıdış, çıxış ---------- */
   function presence(room, seat) {
     const i = room.seats.indexOf(seat);
@@ -160,6 +186,7 @@ function createServer(options = {}) {
   function drop(seat) {
     const room = seat.room;
     clearTimeout(seat.dropTimer);
+    setVoice(seat, false);
     if (!room.started && !room.code) return leave(seat); // təsadüfi növbədə yalnız canlı oyunçular qalır
     seat.dropTimer = setTimeout(() => leave(seat), room.started || seat !== room.seats[0] ? cfg.graceMs : cfg.lobbyGraceMs);
     if (!room.started) { seat.ready = false; return castLobby(room); }
@@ -176,10 +203,12 @@ function createServer(options = {}) {
     clearTimeout(seat.dropTimer);
     if (seat.ws && seat.ws !== ws) { const old = seat.ws; old.seat = null; old.close(4001, 'replaced'); }
     seat.ws = ws; ws.seat = seat; seat.name = name;
+    send(ws, { t: 'chatlog', list: room.log.map(l => ({ ...l, seat: undefined, me: l.seat === seat })) });
     if (!room.started) return castLobby(room);
     if (room.paused && room.g.phase === 'aim' && room.seats[core.shooter(room.g)] === seat) armTurn(room, 0, Math.max(room.left, Math.min(5000, cfg.turnMs)));
     send(ws, snapshot(room, seat, 'state'));
     presence(room, seat);
+    if (seat.voice) setVoice(seat, false); else send(ws, voiceList(room)); // səs yeni bağlantı ilə təzədən qurulur
   }
   // Oyunçu birdəfəlik gedir: özü çıxıb və ya vaxtında qayıtmayıb
   function leave(seat) {
@@ -201,6 +230,7 @@ function createServer(options = {}) {
     }
     // 2×2: yerinə kompüter keçir
     seat.ai = true;
+    setVoice(seat, false);
     if (room.seats.every(s => s.ai)) return closeRoom(room);
     if (room.g.phase === 'aim' && core.shooter(room.g) === i) armTurn(room, 0);
     presence(room, seat);
@@ -250,6 +280,7 @@ function createServer(options = {}) {
     const seat = ws.seat;
     if (!seat) return;
     if (m.t === 'leave') return leave(seat);
+    if (m.t === 'chat') return chat(seat, m);
     const room = seat.room, i = room.seats.indexOf(seat);
     if (!room.started) {
       if (!room.code) return;
@@ -267,10 +298,11 @@ function createServer(options = {}) {
       if (!myAim || ![m.angle, m.power, m.x, m.y].every(Number.isFinite)) return;
       cast(room, { t: 'aim', seat: i, angle: m.angle, power: Math.min(1, Math.max(0.05, m.power)),
         x: Math.min(core.W - core.R, Math.max(core.R, m.x)), y: Math.min(core.H - core.R, Math.max(core.R, m.y)) }, seat);
-    } else if (m.t === 'chat') {
-      if (!Number.isInteger(m.i) || m.i < 0 || m.i >= CHAT_COUNT || Date.now() - seat.chatAt < 1000) return;
-      seat.chatAt = Date.now();
-      cast(room, { t: 'chat', seat: i, i: m.i });
+    } else if (m.t === 'voice') setVoice(seat, !!m.on);
+    else if (m.t === 'rtc') {
+      // Səs birbaşa gedir; server yalnız ikisi də danışığa qoşulanda onları tanış edir
+      const to = Number.isInteger(m.to) ? room.seats[m.to] : null;
+      if (seat.voice && to && to !== seat && to.voice && m.data && typeof m.data === 'object') send(to.ws, { t: 'rtc', from: i, data: m.data });
     } else if (m.t === 'rematch') {
       if (room.g.phase === 'over') { room.votes.add(seat); countVotes(room); }
     }
@@ -286,10 +318,10 @@ function createServer(options = {}) {
       ws.tokens = Math.min(60, ws.tokens + (now - ws.at) * 0.03); ws.at = now;
       if (ws.tokens < 1) { if (++ws.dropped > 300) ws.terminate(); return; }
       ws.tokens--;
-      if (data.length > MAX_MESSAGE) return;
+      if (data.length > MAX_RTC) return;
       let m;
       try { m = JSON.parse(data); } catch { return; }
-      if (m && typeof m === 'object' && typeof m.t === 'string') handle(ws, m);
+      if (m && typeof m === 'object' && typeof m.t === 'string' && (data.length <= MAX_MESSAGE || m.t === 'rtc')) handle(ws, m);
     });
     ws.on('close', () => {
       const seat = ws.seat;
