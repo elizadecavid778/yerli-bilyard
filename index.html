@@ -10,12 +10,14 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#0e0a08">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=6">
+<meta name="apple-mobile-web-app-title" content="Yerli Bilyard">
+<meta name="application-name" content="Yerli Bilyard">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
   <h1>YERLİ BİLYARD</h1>
-  <div class="quick"><button id="fold" aria-expanded="false">☰ Menyu</button><span id="conn">qoşulmayıb</span></div>
+  <div class="quick"><button id="fold" aria-expanded="false">☰ Menyu</button><button id="pause">⏸ Fasilə</button><span id="conn">qoşulmayıb</span></div>
   <div class="bar">
     <label>Rejim
       <select id="mode">
@@ -90,6 +92,14 @@
         </div>
       </div>
     </div>
+    <div id="rest" class="panel" hidden>
+      <div>
+        <h2>⏸ Fasilə</h2>
+        <p>Oyun dayandırılıb.</p>
+        <button id="resume" class="main">▶ Davam et</button>
+        <button id="restNew">Yeni oyun</button>
+      </div>
+    </div>
     <div id="win" class="panel" hidden>
       <div>
         <h2 id="winTitle"></h2>
@@ -120,10 +130,10 @@
 <div id="toasts" role="status"></div>
 <dialog id="profile"></dialog>
 
-<script src="config.js?v=6"></script>
-<script src="core.js?v=6"></script>
-<script src="profile.js?v=6"></script>
-<script src="fx.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="config.js?v=7"></script>
+<script src="core.js?v=7"></script>
+<script src="profile.js?v=7"></script>
+<script src="fx.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

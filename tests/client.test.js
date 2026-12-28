@@ -63,6 +63,11 @@ test('səhifədəki fayl versiyaları oflayn nüsxənin nömrəsi ilə eynidir',
   const v = read('sw.js').match(/'bilyard-(\d+)'/)[1], html = read('index.html');
   for (const f of ['style.css', 'config.js', 'core.js', 'profile.js', 'fx.js', 'app.js']) assert.ok(html.includes(`"${f}?v=${v}"`), f);
 });
+test('telefonda ad «Yerli Bilyard» görünür', () => {
+  const m = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(m.name, 'Yerli Bilyard'); assert.equal(m.short_name, 'Yerli Bilyard');
+  assert.ok(read('index.html').includes('name="apple-mobile-web-app-title" content="Yerli Bilyard"'));
+});
 test('effekt dinləyicisi fizikanın nəticəsini dəyişmir', () => {
   const a = core.createGame({ size: 2 }), b = core.clone(a);
   const s = core.cleanShot(a, { angle: 0.013, power: 1, spin: 0.4, x: a.balls[0].x, y: a.balls[0].y });

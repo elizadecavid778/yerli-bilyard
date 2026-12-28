@@ -8,6 +8,7 @@ const cv = $('c'), ctx = cv.getContext('2d');
 let g;                       // oyunun vəziyyəti (core)
 let wins = [0, 0], round = 0;
 let aim = 0, drag = null, aiTimer = null;
+let paused = false;          // fasilə (onlaynda yoxdur)
 let strike = null;           // istək vurur: { s, t, power }
 let follow = 0;              // zərbədən sonra istəyin solması
 let sent = false;            // onlayn: zərbə serverə getdi, cavab gözlənilir
@@ -25,7 +26,7 @@ const playing = () => net.phase === 'play';
 const mySeat = () => online() ? net.you : vsAI() ? 0 : core.shooter(g);
 const myTurn = () => !online() || (playing() && net.live && core.shooter(g) === net.you);
 const busy = () => !!strike || g.phase === 'roll' || sent;
-const canAct = () => g.phase === 'aim' && !busy() && !isAI() && myTurn() && !(tut && tut.wait);
+const canAct = () => !paused && g.phase === 'aim' && !busy() && !isAI() && myTurn() && !(tut && tut.wait);
 const seatName = s => {
   if (!online()) return 'Oyunçu ' + (s + 1);
   if (s === net.you) return 'Sən';
@@ -88,8 +89,19 @@ function clearShot() {
   strike = null; follow = 0; sent = false; pending = null; drag = null; foePower = null;
   armed = null; FX.clear();
 }
+// Fasilə: toplar, kompüter və idarəetmə dayanır, sonra qaldığı yerdən davam edir
+const canPause = () => !online() && !tut && g.phase !== 'over';
+function setPaused(on) {
+  if (on === paused || (on && !canPause())) return;
+  paused = on; drag = null;
+  clearTimeout(aiTimer);
+  $('rest').hidden = !on;
+  if (!on && isAI() && g.phase === 'aim' && !busy()) aiTimer = setTimeout(aiMove, 600);
+  hud();
+}
 function newGame() {
   clearTimeout(aiTimer);
+  paused = false; $('rest').hidden = true;
   clearShot();
   tut = null; $('tut').hidden = true; $('players').hidden = false;
   g = core.createGame({ size: vsAI() ? 2 : Number($('seats').value), arcade: $('game').value === 'arcade', starter: online() ? 0 : round % 2 });
@@ -297,6 +309,7 @@ function hud() {
   $('score').textContent = wins[0] + ' : ' + wins[1];
   $('shoot').disabled = !canAct();
   $('new').disabled = online();
+  $('pause').hidden = !canPause();
   $('game').disabled = $('seats').disabled = online() && net.phase !== 'off';
   skillHud();
 }
@@ -429,7 +442,8 @@ function update(seconds) {
 function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
-  update(dt); FX.update(dt); draw(); clock();
+  if (!paused) { update(dt); FX.update(dt); }
+  draw(); clock();
   if (tut) tutorialTick(dt);
   requestAnimationFrame(frame);
 }
@@ -482,6 +496,9 @@ $('spin').oninput = () => { const v = +$('spin').value; $('spinName').textConten
 $('curve').oninput = () => { const v = +$('curve').value; $('curveName').textContent = v > 5 ? 'sağa' : v < -5 ? 'sola' : 'düz'; };
 
 /* ---------- Rejim ---------- */
+$('pause').onclick = () => setPaused(true);
+$('resume').onclick = () => { FX.unlock(); setPaused(false); };
+$('restNew').onclick = () => newGame();
 $('new').onclick = () => { FX.unlock(); newGame(); fold(true); };
 function restart() {
   leaveOnline();
@@ -772,7 +789,7 @@ setInterval(() => {
   if (online() && performance.now() - last > 1000) { finishNow(); pump(); clock(); }
 }, 500);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) return g.shotNo ? setPaused(true) : undefined; // başqa tətbiqə keçəndə oyun özü dayanır
   last = performance.now();
   if (online()) { finishNow(); pump(); wake(); }
 });

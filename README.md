@@ -63,6 +63,10 @@ olmasa da xərclənir. Kim hansını işlətdisə, hamıya bildiriş çıxır.
 Animasiyalar standart olaraq açıqdır, cihazda söndürülmüş olsa belə. Dəyişmək üçün: **Profil → Animasiyalar**:
 «Açıq», «Bağlı» və ya «Cihazın ayarı ilə». Oyun Arkada rejimində açılır, Klassiki **Oyun** siyahısından seçmək olar.
 
+## Fasilə
+**⏸ Fasilə** oyunu dayandırır, **▶ Davam et** qaldığı yerdən davam etdirir. Başqa tətbiqə keçəndə başlanmış oyun özü
+dayanır. Onlayn oyunda fasilə yoxdur, çünki rəqib gözləyir.
+
 ## Telefona yükləmək
 - **Android (Chrome):** Menyu → «Telefona yüklə».
 - **iPhone (Safari):** «Paylaş» → «Ana ekrana əlavə et».
